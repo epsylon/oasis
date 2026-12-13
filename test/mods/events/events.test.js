@@ -4,7 +4,7 @@ const { makeNetwork, makePeer } = require('../../helpers/setup');
 describe('events: create + list + attend', (t) => {
   t('A creates event', async () => {
     const net = makeNetwork(); const A = makePeer(net); A.setActor();
-    const r = await A.use('events').createEvent('Concert', 'desc', '2030-12-01T20:00:00Z', 'venue', 0, '', [], ['music'], 'public', '');
+    const r = await A.use('events').createEvent('Concert', 'desc', '2050-12-01T20:00:00Z', 'venue', 0, '', [], ['music'], 'public', '');
     ok(r);
     const list = await A.use('events').listAll(null, 'all');
     ok(list.length >= 1);
@@ -13,7 +13,7 @@ describe('events: create + list + attend', (t) => {
 
   t('A toggles attendance on own event', async () => {
     const net = makeNetwork(); const A = makePeer(net); A.setActor();
-    const r = await A.use('events').createEvent('Party', 'd', '2030-12-01', '', 0, '', [], [], 'public', '');
+    const r = await A.use('events').createEvent('Party', 'd', '2050-12-01', '', 0, '', [], [], 'public', '');
     await A.use('events').toggleAttendee(r.key);
     const ev = await A.use('events').getEventById(r.key);
     ok(ev.attendees.includes(A.keypair.id));
@@ -22,7 +22,7 @@ describe('events: create + list + attend', (t) => {
   t('B (other user) attends A event', async () => {
     const net = makeNetwork(); const A = makePeer(net); const B = makePeer(net);
     A.setActor();
-    await A.use('events').createEvent('Open', 'd', '2030-12-01', '', 0, '', [], [], 'public', '');
+    await A.use('events').createEvent('Open', 'd', '2050-12-01', '', 0, '', [], [], 'public', '');
     B.setActor();
     const before = await B.use('events').listAll(null, 'all');
     const ev = before.find(e => e.title === 'Open');
@@ -35,7 +35,7 @@ describe('events: create + list + attend', (t) => {
 
   t('A deletes own event', async () => {
     const net = makeNetwork(); const A = makePeer(net); A.setActor();
-    const r = await A.use('events').createEvent('X', 'd', '2030-12-01', '', 0, '', [], [], 'public', '');
+    const r = await A.use('events').createEvent('X', 'd', '2050-12-01', '', 0, '', [], [], 'public', '');
     await A.use('events').deleteEventById(r.key);
     const list = await A.use('events').listAll(null, 'all');
     eq(list.length, 0);
@@ -49,7 +49,7 @@ describe('events: versions republished by other inhabitants', (t) => {
   t('a chain crossing other authors stays one event with the latest content of its organizer', async () => {
     const net = makeNetwork(); const A = makePeer(net); const B = makePeer(net); const C = makePeer(net);
     A.setActor();
-    const r = await A.use('events').createEvent('Gala', 'd', '2030-12-01', '', 0, '', [], [], 'public', '');
+    const r = await A.use('events').createEvent('Gala', 'd', '2050-12-01', '', 0, '', [], [], 'public', '');
     const b = await pub(B, { ...raw(net, r.key), replaces: r.key });
     const c = await pub(C, { ...raw(net, b.key), replaces: b.key });
     await pub(A, { ...raw(net, c.key), title: 'Gala II', replaces: c.key });
@@ -65,7 +65,7 @@ describe('events: versions republished by other inhabitants', (t) => {
   t('attending through a foreign version lands on the event', async () => {
     const net = makeNetwork(); const A = makePeer(net); const B = makePeer(net);
     A.setActor();
-    const r = await A.use('events').createEvent('Fest', 'd', '2030-12-01', '', 0, '', [], [], 'public', '');
+    const r = await A.use('events').createEvent('Fest', 'd', '2050-12-01', '', 0, '', [], [], 'public', '');
     const b = await pub(B, { ...raw(net, r.key), replaces: r.key });
     B.setActor();
     await B.use('events').toggleAttendee(b.key);
@@ -78,7 +78,7 @@ describe('events: versions republished by other inhabitants', (t) => {
   t('a foreign version never changes the event', async () => {
     const net = makeNetwork(); const A = makePeer(net); const B = makePeer(net);
     A.setActor();
-    const r = await A.use('events').createEvent('Fair', 'd', '2030-12-01', '', 0, '', [], [], 'public', '');
+    const r = await A.use('events').createEvent('Fair', 'd', '2050-12-01', '', 0, '', [], [], 'public', '');
     await pub(B, { ...raw(net, r.key), title: 'Fair by B', replaces: r.key });
     const list = (await A.use('events').listAll(null, 'all')).filter(e => e.title === 'Fair' || e.title === 'Fair by B');
     eq(list.length, 1);

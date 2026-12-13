@@ -4,11 +4,11 @@ const {
 } = require("../server/node_modules/hyperaxe");
 const RAW_HTML = Symbol.for('oasis.rawHtml');
 const moment = require("../server/node_modules/moment");
-const { renderPublishAtField, template, i18n, userLink, renderSpreadButton, renderLifespanChip, renderContentActions, renderCardTop, renderCardByline, renderDetailShare, renderEngagement, renderInviteQrCard, renderStateChip, renderSubscriptionBox, renderModuleStats, moduleIsEmpty, paged, forumReplyAnchor, hasRelation, hereAt, renderCountChip, asChip, renderLayoutSwitch, renderLayoutItems, layoutExcerpt, renderSearchButton, renderListTitle, listItemClass, renderJoinQr } = require('./main_views');
+const { renderPublishAtField, template, i18n, userLink, renderSpreadButton, renderLifespanChip, renderContentActions, renderCardTop, renderCardByline, renderDetailShare, renderEngagement, renderInviteQrCard, renderStateChip, renderSubscriptionBox, renderModuleStats, moduleIsEmpty, paged, forumReplyAnchor, hasRelation, hereAt, renderCountChip, asChip, renderLayoutSwitch, renderLayoutItems, layoutExcerpt, renderSearchButton, renderListTitle, listItemClass, renderJoinQr, herePath, userLinkLabel } = require('./main_views');
 const { renderEncryptedChip: renderForumEncryptedChip, renderTribeOriginChip, renderScopeChip } = require('./clearnet_view');
 const { config } = require('../server/SSB_server.js');
-const { renderStyledText } = require('../backend/renderStyledText');
-const { renderStyledHtml } = require('../backend/renderStyledText');
+const { renderStyledText, renderStyledHtml, renderTextPreview, internalPathOf } = require('../backend/renderStyledText');
+const { titleOf } = require('../models/typed_log');
 const { sanitizeHtml } = require('../backend/sanitizeHtml');
 const { TEXT_CAP } = require('../backend/long_text');
 
@@ -33,14 +33,6 @@ const ALL_CATS = [...CAT_BLOCK1, ...CAT_BLOCK2, ...CAT_BLOCK3];
 const catKey = (c) => 'forumCat' + String(c || '').replace(/\./g,'').replace(/[\s-]/g,'').toUpperCase();
 const catLabel = (c) => i18n[catKey(c)] || c;
 const tribeCatLabel = (c) => i18n['tribeForumCat' + String(c || '').charAt(0) + String(c || '').slice(1).toLowerCase()] || c;
-
-const Z = 1.96;
-function wilsonScore(pos, neg) {
-  const n = (pos||0)+(neg||0);
-  if (n === 0) return 0;
-  const phat = pos / n, z2 = Z * Z;
-  return (phat + z2/(2*n) - Z*Math.sqrt((phat*(1-phat)+z2/(4*n))/n)) / (1+z2/n);
-}
 
 function getFilteredForums(filter, forums) {
   const now = Date.now();
@@ -133,76 +125,116 @@ const renderForumForm = (draft = null) =>
     )
   );
 
+const Z = 1.96;
+function wilsonScore(pos, neg) {
+  const n = (pos||0)+(neg||0);
+  if (n === 0) return 0;
+  const phat = pos / n, z2 = Z * Z;
+  return (phat + z2/(2*n) - Z*Math.sqrt((phat*(1-phat)+z2/(4*n))/n)) / (1+z2/n);
+}
+
 const timeOf = (m) => new Date(m && m.timestamp).getTime() || 0;
-const bySupport = (a, b) => {
-  const sa = wilsonScore(a.positiveVotes, a.negativeVotes);
-  const sb = wilsonScore(b.positiveVotes, b.negativeVotes);
-  if (sb !== sa) return sb - sa;
-  return sa > 0 ? timeOf(b) - timeOf(a) : 0;
-};
+const byTime = (a, b) => (timeOf(a) - timeOf(b)) || (String(a.key) < String(b.key) ? -1 : 1);
+const hasText = (m) => !!(m && m.text && String(m.text).trim());
+const supportOf = (m) => wilsonScore(m.positiveVotes, m.negativeVotes);
 
 const bestReplyKey = (nodes) => {
-  const flat = [];
-  const walk = (list) => { for (const m of Array.isArray(list) ? list : []) { if (m && m.text && String(m.text).trim()) flat.push(m); walk(m && m.children); } };
+  let best = null;
+  const walk = (list) => {
+    for (const m of Array.isArray(list) ? list : []) {
+      if (hasText(m) && supportOf(m) > 0 && (!best || supportOf(m) > supportOf(best) || (supportOf(m) === supportOf(best) && timeOf(m) > timeOf(best)))) best = m;
+      walk(m && m.children);
+    }
+  };
   walk(nodes);
-  if (!flat.length) return null;
-  const sorted = flat.slice().sort(bySupport);
-  const top = sorted[0];
-  if (wilsonScore(top.positiveVotes, top.negativeVotes) > 0) return top.key;
-  const first = (Array.isArray(nodes) ? nodes : []).filter(m => m && m.text && String(m.text).trim()).sort(bySupport)[0];
-  return first ? first.key : null;
+  return best ? best.key : null;
 };
 
-const renderThread = (nodes, level = 0, forumId, bestKey = null) => {
-  if (!Array.isArray(nodes)) return [];
-  return [...nodes]
-    .filter(m => (m && m.text && String(m.text).trim()) || (m && Array.isArray(m.children) && m.children.length))
-    .sort(bySupport)
-    .flatMap((m) => {
-      const classList = [
-        'forum-comment',
-        `level-${level}`,
-        bestKey && m.key === bestKey ? 'highlighted-reply' : ''
-      ].filter(Boolean).join(' ');
+const flattenReplies = (node, shown, out = []) => {
+  for (const child of (node && Array.isArray(node.children) ? node.children : [])) {
+    if (hasText(child)) out.push({ msg: child, replyTo: shown });
+    flattenReplies(child, hasText(child) ? child : shown, out);
+  }
+  return out;
+};
 
-      const commentBox = div(
-        { class: classList, id: forumReplyAnchor(m.key) },
-        div({ class: 'forum-reply-head' }, renderCardByline({ author: m.author, date: m.timestamp })),
-        renderVoteRow(
-          renderVoteColumn(m.key, m.score, forumId, m.positiveVotes, m.negativeVotes),
-          div({ class: 'forum-reply-text' },
-            ...(m.text || '').split('\n')
-              .map(l => l.trim())
-              .filter(l => l)
-              .map(l => p(...renderStyledText(l, { zoomImages: true })))
-          )
-        ),
-        details({ class: 'new-reply forum-inline-reply', ...(draftFor(m.key) ? { open: true } : {}) },
-          summary({ class: 'forum-inline-reply-toggle' }, i18n.tribeForumReply),
-          form({
-            method: 'POST',
-            action: `/forum/${encodeURIComponent(forumId)}/message`,
-            class: 'comment-form',
-            enctype: 'multipart/form-data'
-          },
-            input({ type: 'hidden', name: 'parentId', value: m.key }),
-            textarea({ maxlength: String(TEXT_CAP),
-              name: 'message',
-              rows: 4,
-              placeholder: i18n.forumMessagePlaceholder,
-              class: 'comment-textarea'
-            }, draftFor(m.key)),
-            div({ class: 'forum-send-row' },
-              input({ type: 'file', name: 'blob' }),
-              button({ type: 'submit', class: 'forum-send-btn' }, i18n.tribeForumReply)
-            )
-          )
+const whoLabel = (feedId) => {
+  const label = userLinkLabel(feedId);
+  return label === String(feedId || '') ? `${label.slice(0, 9)}…` : label;
+};
+const OWN_URL_RE = /\bhttps?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(\/[^\s<>"'`]*)/gi;
+const placeLabel = (url, path) => {
+  const place = internalPathOf(path);
+  return place ? `${place.kind.toUpperCase()} ${titleOf(place.id) || ''}`.trim() : url;
+};
+const quoteOf = (text) => renderTextPreview(String(text || '').replace(OWN_URL_RE, placeLabel), 90);
+
+const renderReplyTo = (parent) => parent
+  ? a({ href: `#${forumReplyAnchor(parent.key)}`, class: 'forum-reply-to', title: i18n.inReplyTo },
+      span({ class: 'forum-reply-to-who' }, `↪ ${whoLabel(parent.author)}`),
+      span({ class: 'forum-reply-to-text' }, quoteOf(parent.text))
+    )
+  : null;
+
+const renderReplyVotes = (m, forumId) => {
+  const here = herePath();
+  return form({ method: 'POST', action: `/forum/${encodeURIComponent(forumId)}/vote`, class: 'forum-votes' },
+    input({ type: 'hidden', name: 'returnTo', value: here ? `${here}#${forumReplyAnchor(m.key)}` : '' }),
+    input({ type: 'hidden', name: 'target', value: m.key }),
+    input({ type: 'hidden', name: 'forumId', value: forumId }),
+    button({ name: 'value', value: 1, class: 'forum-vote forum-vote-up' }, `▲ ${m.positiveVotes || 0}`),
+    button({ name: 'value', value: -1, class: 'forum-vote forum-vote-down' }, `▼ ${m.negativeVotes || 0}`)
+  );
+};
+
+const renderForumMessage = (m, forumId, replyTo = null) =>
+  div({ class: m.key === bestKey ? 'forum-comment highlighted-reply' : 'forum-comment', id: forumReplyAnchor(m.key) },
+    div({ class: 'forum-reply-head' },
+      renderCardByline({ author: m.author, date: m.timestamp }),
+      m.key === bestKey ? span({ class: 'forum-top-mark' }, `★ ${i18n.forumFilterTop}`) : null,
+      renderReplyVotes(m, forumId)
+    ),
+    renderReplyTo(replyTo),
+    div({ class: 'forum-reply-text' },
+      ...(m.text || '').split('\n')
+        .map(l => l.trim())
+        .filter(l => l)
+        .map(l => p(...renderStyledText(l, { zoomImages: true, mentionScope: threadPeople })))
+    ),
+    details({ class: 'new-reply forum-inline-reply', ...(draftFor(m.key) ? { open: true } : {}) },
+      summary({ class: 'forum-inline-reply-toggle' }, i18n.tribeForumReply),
+      form({
+        method: 'POST',
+        action: `/forum/${encodeURIComponent(forumId)}/message`,
+        class: 'comment-form',
+        enctype: 'multipart/form-data'
+      },
+        input({ type: 'hidden', name: 'parentId', value: m.key }),
+        textarea({ maxlength: String(TEXT_CAP),
+          name: 'message',
+          rows: 4,
+          placeholder: i18n.forumMessagePlaceholder,
+          class: 'comment-textarea'
+        }, draftFor(m.key)),
+        div({ class: 'forum-send-row' },
+          input({ type: 'file', name: 'blob' }),
+          button({ type: 'submit', class: 'forum-send-btn' }, i18n.tribeForumReply)
         )
-      );
+      )
+    )
+  );
 
-      return [ commentBox, ...renderThread(m.children || [], level + 1, forumId, bestKey) ];
-    });
-};
+const renderTopics = (nodes, forumId) =>
+  (Array.isArray(nodes) ? nodes : [])
+    .map(head => ({ head, replies: flattenReplies(head, head).sort((x, y) => byTime(x.msg, y.msg)) }))
+    .filter(t => hasText(t.head) || t.replies.length)
+    .sort((x, y) => byTime(x.head, y.head))
+    .map(({ head, replies }) => div({ class: 'forum-topic' },
+      hasText(head) ? renderForumMessage(head, forumId) : null,
+      replies.length
+        ? div({ class: 'forum-replies' }, ...replies.map(r => renderForumMessage(r.msg, forumId, r.replyTo === head ? null : r.replyTo)))
+        : null
+    ));
 
 const forumHref = (f) => `/forum/${encodeURIComponent(f.key)}`;
 
@@ -329,10 +361,14 @@ exports.forumView = async (forums, currentFilter, params = {}) => {
 };
 
 let replyDraft = null;
+let threadPeople = null;
+let bestKey = null;
 const draftFor = (parentId) => replyDraft && String(replyDraft.parentId || '') === String(parentId || '') ? String(replyDraft.message || '') : '';
 
 exports.singleForumView = async (forum, messagesData, currentFilter, replyId = null, params = {}) => {
   replyDraft = params.draft || null;
+  threadPeople = new Set([forum.author, ...(forum.participants || [])].filter(Boolean));
+  bestKey = bestReplyKey(messagesData.messages);
   const CAT_I18N_MAP_UP = ALL_CATS.reduce((m,c)=>{ m[c]=(catLabel(c)||c).toUpperCase(); return m; },{});
   const isForumOwner = String(forum.author) === String(userId);
   const sharesForum = isForumOwner || (forum.participants || []).includes(userId);
@@ -413,7 +449,7 @@ exports.singleForumView = async (forum, messagesData, currentFilter, replyId = n
           : null,
         renderVoteRow(
           renderVoteColumn(forum.key, messagesData.totalScore, forum.key, messagesData.positiveVotes, messagesData.negativeVotes),
-          div({ class: 'forum-body', [RAW_HTML]: sanitizeHtml(renderStyledHtml(forum.text || '')) })
+          div({ class: 'forum-body', [RAW_HTML]: sanitizeHtml(renderStyledHtml(forum.text || '', { mentionScope: threadPeople })) })
         ),
       ),
       div({ class: 'new-message-wrapper' },
@@ -436,7 +472,7 @@ exports.singleForumView = async (forum, messagesData, currentFilter, replyId = n
           )
         )
       ),
-      ...renderThread(messagesData.messages, 0, forum.key, bestReplyKey(messagesData.messages))
+      ...renderTopics(messagesData.messages, forum.key)
     )
   );
 };

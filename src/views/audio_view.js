@@ -383,7 +383,7 @@ exports.audioTranscodeDetailView = async ({ audio, decoded = false, stegoPayload
         audio.title ? h2(audio.title) : null,
         renderAudioPlayer(audio, { skipTranscode: true }),
         !audio.tribeId ? renderJoinQr('audios', audio.key) : null,
-        safeText(audio.description) ? p({ class: "melody-bcs-desc" }, audio.description) : null,
+        safeText(audio.description) ? p({ class: "melody-bcs-desc" }, ...renderStyledText(String(audio.description))) : null,
         renderTags(audio.tags),
         form({ method: "POST", action: `/melody/transcode/${encodeURIComponent(audio.key)}`, class: "audio-transcode-run-form audio-transcode-form" },
           button({ type: "submit", class: "create-button" }, i18n.audioTranscodeButton || "TRANSCODE")

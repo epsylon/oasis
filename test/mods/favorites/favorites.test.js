@@ -89,7 +89,7 @@ describe('favorites: list', (t) => {
   t('a favorited event is hydrated like any media kind', async () => {
     await withCleanStore(async () => {
       const net = makeNetwork(); const A = makePeer(net); A.setActor();
-      const ev = await A.use('events').createEvent('Pinned meetup', 'desc', '2030-12-01T20:00:00Z', 'plaza', 0, '', [], [], 'public', '');
+      const ev = await A.use('events').createEvent('Pinned meetup', 'desc', '2050-12-01T20:00:00Z', 'plaza', 0, '', [], [], 'public', '');
       const evId = ev.key || ev.id || ev;
       await contentFavorites.addFavorite('events', evId);
       const { items, counts } = await A.use('favorites').listAll({ filter: 'events' });

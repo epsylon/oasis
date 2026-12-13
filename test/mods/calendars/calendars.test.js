@@ -466,7 +466,7 @@ describe('calendars: inside a tribe', (t) => {
   t('the author edits and deletes a tribe calendar', async () => {
     const net = makeNetwork(); const A = makePeer(net); A.setActor();
     const tribe = await A.use('tribes').createTribe('Huerto', 'd', null, '', [], false, 'open', null, 'OPEN', '');
-    const cal = await A.use('calendars').createCalendar({ title: 'Riego', status: 'OPEN', deadline: '2026-12-31T10:00', tags: '', firstDate: '2026-12-01T10:00', firstDateLabel: 'uno', tribeId: tribe.key });
+    const cal = await A.use('calendars').createCalendar({ title: 'Riego', status: 'OPEN', deadline: inDays(30), tags: '', firstDate: inDays(1), firstDateLabel: 'uno', tribeId: tribe.key });
     await A.use('calendars').updateCalendarById(cal.key, { title: 'Riego de otoño' });
     const edited = await A.use('calendars').getCalendarById(cal.key);
     eq(edited.title, 'Riego de otoño');
@@ -479,7 +479,7 @@ describe('calendars: inside a tribe', (t) => {
   t('another member cannot edit or delete it', async () => {
     const net = makeNetwork(); const A = makePeer(net); const B = makePeer(net); A.setActor();
     const tribe = await A.use('tribes').createTribe('Huerto', 'd', null, '', [], false, 'open', null, 'OPEN', '');
-    const cal = await A.use('calendars').createCalendar({ title: 'Riego', status: 'OPEN', deadline: '2026-12-31T10:00', tags: '', firstDate: '2026-12-01T10:00', firstDateLabel: 'uno', tribeId: tribe.key });
+    const cal = await A.use('calendars').createCalendar({ title: 'Riego', status: 'OPEN', deadline: inDays(30), tags: '', firstDate: inDays(1), firstDateLabel: 'uno', tribeId: tribe.key });
     B.setActor();
     let refused = 0;
     try { await B.use('calendars').updateCalendarById(cal.key, { title: 'Otro' }); } catch (_) { refused++; }

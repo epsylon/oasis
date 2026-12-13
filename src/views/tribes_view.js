@@ -23,7 +23,7 @@ const { renderChatCard } = require('./chats_view');
 const { renderCalendarCard } = require('./calendars_view');
 const { renderInhabitantCard } = require('./inhabitants_view');
 const { config } = require('../server/SSB_server.js');
-const { renderStyledText, safeExternalHref } = require('../backend/renderStyledText');
+const { renderStyledText, safeExternalHref, excerptText } = require('../backend/renderStyledText');
 const { renderSearchForm } = require('./search_view');
 const { renderMapCard, renderMapLocationVisitLabel, renderMapEmbed } = require("./maps_view");
 const { renderTribeRoomsSection, roomStatsBy } = require('./rooms_view');
@@ -388,10 +388,8 @@ const sectionLink = (tribe, sectionKey, label, currentSection) => {
 const tribeTagHref = (tribe) => (tag) => `/tribe/${encodeURIComponent(tribe.id)}?section=search&q=${encodeURIComponent('#' + String(tag).toLowerCase().replace(/^#+/, ''))}`;
 const tribeText = (tribe, text, opts = {}) => renderStyledText(String(text || ''), { ...opts, ...(tribe && tribe.id ? { hashtagHref: tribeTagHref(tribe) } : {}) });
 const tribeExcerpt = (tribe, text, max = 200) => {
-  const full = String(text || '').trim();
-  if (!full) return null;
-  const cut = full.length > max ? full.slice(0, max).replace(/\s+$/, '') + '…' : full;
-  return p({ class: 'post-text post-text-pre' }, ...tribeText(tribe, cut));
+  const cut = excerptText(text, max);
+  return cut ? p({ class: 'post-text post-text-pre' }, ...tribeText(tribe, cut)) : null;
 };
 
 const tribeSectionGroups = (tribe) => {
@@ -519,7 +517,7 @@ const renderTribeActivitySection = (tribe, sectionData) => {
             item.title ? div({ class: 'card-field' }, span({ class: 'card-value' }, item.title)) : null,
             tribeExcerpt(tribe, item.description),
             replies.map(r => div({ class: 'thread-reply-item' },
-              r.text ? p({ class: 'post-text post-text-pre' }, String(r.text)) : null,
+              r.text ? p({ class: 'post-text post-text-pre' }, ...renderStyledText(String(r.text))) : null,
               div({ class: 'card-footer thread-reply-footer' },
                 span({ class: 'date-link' }, r.createdAt ? moment(r.createdAt).format("YYYY/MM/DD HH:mm") : ''),
                 userLink(r.author, '')
@@ -1163,7 +1161,8 @@ const renderForumThreadDetail = (tribe, allItems, threadId, member) => {
   const thread = allItems.find(i => i.id === threadId);
   if (!thread) return renderTribeEmpty(i18n.tribeForumEmpty);
   const replies = allItems.filter(i => i.contentType === 'forum-reply' && i.parentId === threadId)
-    .sort((a, b) => (b.refeeds || 0) - (a.refeeds || 0) || ((a.refeeds || 0) > 0 ? tsOf(b) - tsOf(a) : tsOf(a) - tsOf(b)));
+    .sort((a, b) => tsOf(a) - tsOf(b));
+  const best = replies.reduce((top, r) => (r.refeeds || 0) > ((top && top.refeeds) || 0) ? r : top, null);
   const participants = new Set([thread.author, ...replies.map(r => r.author)].filter(Boolean));
   const returnTo = sectionHref(tribe, 'forum', { thread: threadId });
   const reachChip = tribeReachChipFor(tribe, thread);
@@ -1201,8 +1200,8 @@ const renderForumThreadDetail = (tribe, allItems, threadId, member) => {
           )
         )
       : null,
-    ...replies.map((r, idx) =>
-      div({ class: `forum-comment level-0${idx === 0 ? ' highlighted-reply' : ''}` },
+    ...replies.map((r) =>
+      div({ class: r === best ? 'forum-comment highlighted-reply' : 'forum-comment' },
         div({ class: 'comment-header' },
           span({ class: 'date-link' }, `${moment(r.createdAt).format("YYYY/MM/DD HH:mm")}`),
           userLink(r.author),
@@ -2066,7 +2065,7 @@ const rulesBlock = (tribe, rules, isCreator) => div({},
     : ul({}, rules.map(r =>
         li({},
           span({ class: 'bold' }, r.title || '-'),
-          r.body ? p(r.body) : null,
+          r.body ? p(...renderStyledText(String(r.body))) : null,
           isCreator
             ? form({ method: 'POST', action: `/tribe/${encodeURIComponent(tribe.id)}/governance/rule/delete`, class: 'inline-form' },
                 input({ type: 'hidden', name: 'ruleId', value: r.id }),

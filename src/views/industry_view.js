@@ -6,7 +6,7 @@ const { renderCommentsSection } = require("./comments_view")
 const moment = require("../server/node_modules/moment")
 const { config } = require("../server/SSB_server.js")
 const { renderMapEmbedWithZoom } = require("./maps_view")
-const { renderStyledText } = require("../backend/renderStyledText")
+const { renderStyledText, excerptText } = require("../backend/renderStyledText")
 
 const userId = config.keys.id
 
@@ -141,7 +141,7 @@ const renderFacilityList = exports.renderFacilityList = (facilities, filter, spr
             div({ class: "shop-title-row" },
               h2({ class: "tribe-card-title" }, a({ href }, safeText(fc.name) || (i18n.industryTitle || "Industry")))
             ),
-            fc.description ? p({ class: "tribe-card-description" }, safeText(fc.description).slice(0, 220)) : null,
+            fc.description ? p({ class: "tribe-card-description" }, ...renderStyledText(excerptText(safeText(fc.description), 220))) : null,
             null
           )
         )
@@ -836,7 +836,7 @@ exports.singleBuildView = async (build, params = {}) => {
     td({ "data-label": i18n.industryMember || "Member" }, userLink(c.author)),
     td({ "data-label": i18n.industryKindLabel || "Kind" }, i18n["industryKind_" + c.kind] || c.kind),
     td({ "data-label": i18n.industryAmount || "Amount" }, c.kind === "labor" ? `${c.hours} h` : c.kind === "material" ? `${c.value} ECO · ${safeText(c.item)}` : `${c.eco} ECO`),
-    td({ "data-label": i18n.industryNote || "Note" }, safeText(c.note))
+    td({ "data-label": i18n.industryNote || "Note" }, ...renderStyledText(safeText(c.note)))
   ))
 
   const canUpdateBuild = isMember && (isProposer || isSteward) && !b.distributed && b.updateApproved !== false
@@ -982,7 +982,7 @@ exports.singleBuildView = async (build, params = {}) => {
       div({ class: "industry-meta" },
         b.blueprintName ? p(span({ class: "industry-meta-label" }, `${i18n.industryBlueprint || "Blueprint"}: `), safeText(b.blueprintName)) : null,
         b.blueprintImage ? renderMediaBlob(b.blueprintImage, { class: "post-image" }) : null,
-        b.notes ? p({ class: "industry-build-notes" }, span({ class: "industry-meta-label" }, `${i18n.industryBuildNotes || "Notes"}: `), safeText(b.notes)) : null,
+        b.notes ? p({ class: "industry-build-notes" }, span({ class: "industry-meta-label" }, `${i18n.industryBuildNotes || "Notes"}: `), ...renderStyledText(safeText(b.notes))) : null,
         div({ class: "industry-dates-row" },
           b.startDate ? p(span({ class: "industry-meta-label" }, `${i18n.industryBuildStart || "Start date"}: `), moment(b.startDate).format("YYYY/MM/DD")) : null,
           b.endDate ? p(span({ class: "industry-meta-label" }, `${i18n.industryBuildEnd || "End date"}: `), moment(b.endDate).format("YYYY/MM/DD")) : null,

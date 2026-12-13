@@ -102,7 +102,7 @@ describe('gallery: modules that store a gallery', (t) => {
     const housing = A.use('housing');
     const created = await housing.createHousing({
       housing_type: 'rent', property_type: 'flat', title: 'a place', description: 'desc',
-      place: 'here', price: 1, availableFrom: '2030-01-01',
+      place: 'here', price: 1, availableFrom: '2050-01-01',
       images: [blob(1), blob(2)], video: blob(3)
     });
     const item = await housing.getHousingById(created.key);

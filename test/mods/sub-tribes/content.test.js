@@ -46,7 +46,7 @@ describe('sub-tribes: content publishing', (t) => {
     const net = makeNetwork(); const A = makePeer(net); A.setActor();
     const p = await A.use('tribes').createTribe('P', '', null, '', [], true, 'strict', null, 'OPEN', '');
     const s = await A.use('tribes').createTribe('S', '', null, '', [], true, 'strict', p.key, 'OPEN', '');
-    const ev = await A.use('tribesContent').create(s.key, 'event', { title: 'sub party', description: 'd', date: '2030-12-01' });
+    const ev = await A.use('tribesContent').create(s.key, 'event', { title: 'sub party', description: 'd', date: '2050-12-01' });
     await A.use('tribesContent').toggleAttendee(ev.key);
     const items = await A.use('tribesContent').listByTribe(s.key, 'event');
     eq(items.length, 1);

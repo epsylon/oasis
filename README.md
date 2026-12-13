@@ -359,19 +359,9 @@ Visit ['Settings'](https://wiki.solarnethub.com/socialnet/snh#settings_minimal) 
 
 ## SNH-Hub (for HackLabs):
 
-The CLEARNET content of the ['PUB: "La Plaza"'](https://wiki.solarnethub.com/socialnet/snh-pub) can be visited from outside the [project network](https://wiki.solarnethub.com/socialnet/overview), through the [World Wide Web](https://en.wikipedia.org/wiki/World_Wide_Web) (aka [Clearnet](https://en.wikipedia.org/wiki/Clearnet_(networking))).
-
-  ![SNH](https://solarnethub.com/git/snh-pub-feed.png "SolarNET.HuB") 
+The CLEARNET content can be visited from outside the [project network](https://wiki.solarnethub.com/socialnet/overview), through the [World Wide Web](https://en.wikipedia.org/wiki/World_Wide_Web) (aka [Clearnet](https://en.wikipedia.org/wiki/Clearnet_(networking))).
   
-Just visit: https://pub.solarnethub.com/
-
-  ![SNH](https://solarnethub.com/git/snh-pub-laplaza.png "SolarNET.HuB")
-  
-And also you can visit periodically the public statistic of the SNH-PUB:
-
-  ![SNH](https://solarnethub.com/git/snh-pub-stats.png "SolarNET.HuB")
-  
-See stats: https://laplaza.solarnethub.com/
+Just visit: https://solarnethub.com/c
 
 ----------
 
@@ -400,19 +390,10 @@ Check ['Call 4 Hackers'](https://wiki.solarnethub.com/community/hackers) for con
 ## Links:
 
  + SNH Website: https://solarnethub.com
- + Kräkens.Lab: https://krakenslab.com
+ + The #SolarPunk KIT: https://shop.solarnethub.com
  + Documentation: https://wiki.solarnethub.com
  + Research: https://wiki.solarnethub.com/docs/research
- + Code of Conduct: https://wiki.solarnethub.com/docs/code_of_conduct
- + The KIT: https://wiki.solarnethub.com/kit/overview
- + Ecosystem: https://wiki.solarnethub.com/socialnet/ecosystem
- + Project Network: https://wiki.solarnethub.com/socialnet/snh#the_project_network
- + Oasis: https://wiki.solarnethub.com/socialnet/overview
- + Maps data: Natural Earth, free vector and raster map data: https://naturalearthdata.com
- + ECOin: https://wiki.solarnethub.com/ecoin/overview
+ + ECOin: https://ecoin.03c8.net
  + Role-playing (L.A.R.P): https://wiki.solarnethub.com/socialnet/roleplaying
- + Warehouse: https://wiki.solarnethub.com/stock/submit_request
  + THS: https://thehackerstyle.com
  + PeerTube: https://video.hardlimit.com/c/thehackerstyle/videos
- + Youtube: https://www.youtube.com/@thehackerstyle
- + Twitch: https://twitch.tv/thehackerstyle

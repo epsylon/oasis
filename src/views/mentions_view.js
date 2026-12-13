@@ -2,14 +2,9 @@ const { div, h2, p, section, button, form, input, span } = require("../server/no
 const { template, i18n, renderCardTop, renderShareButton, renderCardMetaRow, CONTENT_SPREADABLE, CONTENT_TORRENTABLE, paged, renderSupportButton, hereAt, renderStateChip, asChip, renderSearchButton } = require("./main_views");
 const { getViewDetailsAction, commentHref, commentLabel, rootTypeLabel, contentChipsOf, scopeChipOf } = require("./activity_view");
 const { config } = require("../server/SSB_server.js");
-const { renderStyledText } = require("../backend/renderStyledText");
+const { renderStyledText, excerptText } = require("../backend/renderStyledText");
 
 const userId = config.keys.id;
-
-const excerpt = (text, max = 320) => {
-  const s = String(text == null ? "" : text).trim();
-  return s.length > max ? s.slice(0, max) + "…" : s;
-};
 
 const typeLabel = (type) => String((type === 'comment' ? i18n.typeComment : i18n['type' + String(type || '').charAt(0).toUpperCase() + String(type || '').slice(1)] || rootTypeLabel(type)) || type || '').toUpperCase();
 
@@ -50,7 +45,7 @@ const renderMentionCard = (item, readKeys, archivedKeys, params = {}) => {
       item.title
         ? div({ class: "shop-title-row" }, h2({ class: "tribe-card-title" }, item.title))
         : null,
-      item.text ? p({ class: "mention-text" }, ...renderStyledText(excerpt(item.text))) : null
+      item.text ? p({ class: "mention-text" }, ...renderStyledText(excerptText(item.text, 320))) : null
     ),
     renderCardMetaRow(
       renderShareButton(item.id, href, item.title || item.text),

@@ -59,16 +59,17 @@ const logLimit = getConfig().ssbLogStream?.limit || 1000;
 
 const TEXT_FIELDS = ['text', 'description', 'title', 'concept', 'question', 'rules', 'message', 'body', 'subject'];
 
+const CHUNK_TYPE = 'textChunk';
 const SKIP_TYPES = new Set([
   'about', 'contact', 'vote', 'pub', 'tombstone', 'karmaScore',
-  'tribe-invite-msg', 'tribe-invite-tombstone', 'tribe-key-distrib'
+  'tribe-invite-msg', 'tribe-invite-tombstone', 'tribe-key-distrib', CHUNK_TYPE
 ]);
 
 module.exports = ({ cooler }) => {
   let ssb;
   const openSsb = async () => { if (!ssb) ssb = await cooler.open(); return ssb; };
 
-  const getAllMessages = async (ssbClient) => readTyped(ssbClient, CONTENT_TYPES, { limit: logLimit, withWindow: true });
+  const getAllMessages = async (ssbClient, quiet = false) => readTyped(ssbClient, CONTENT_TYPES, { limit: logLimit, withWindow: true, quiet });
 
   const mentionsList = (content, feedId) => {
     const m = content && content.mentions;
@@ -124,7 +125,7 @@ module.exports = ({ cooler }) => {
     async listMentions(filter = 'ALL', opts = {}) {
       const ssbClient = await openSsb();
       const myFeedId = ssbClient.id;
-      const messages = await getAllMessages(ssbClient);
+      const messages = await getAllMessages(ssbClient, opts.quiet === true);
       const last = messages.length ? messages[messages.length - 1] : null;
       const fingerprint = `${myFeedId}|${messages.length}|${last && last.key}`;
       const fresh = (scanCache.fingerprint === fingerprint && scanCache.fresh)
@@ -136,6 +137,15 @@ module.exports = ({ cooler }) => {
       const out = [];
       const seen = new Set();
       const byName = nameRes(myNamesOf(messages, myFeedId));
+      const chunks = new Map();
+      for (const m of messages) {
+        const c = m && m.value && m.value.content;
+        if (c && c.type === CHUNK_TYPE && typeof c.text === 'string') chunks.set(m.key, { author: m.value.author, text: c.text });
+      }
+      const inChunks = (c, author) => Array.isArray(c.chunks) && c.chunks.some(k => {
+        const part = chunks.get(k);
+        return !!part && part.author === author && mentionsText({ text: part.text }, myFeedId, byName);
+      });
       for (const m of messages) {
         const v = m && m.value;
         const c = v && v.content;
@@ -147,7 +157,7 @@ module.exports = ({ cooler }) => {
         if (c.tribeId && c.type !== 'tribe') continue;
         if (String(v.author) === String(myFeedId)) continue;
         if (vg.tipOf(m.key) !== m.key || !vg.roots.has(vg.rootOf(m.key))) continue;
-        if (!mentionsList(c, myFeedId) && !mentionsText(c, myFeedId, byName)) continue;
+        if (!mentionsList(c, myFeedId) && !mentionsText(c, myFeedId, byName) && !inChunks(c, v.author)) continue;
         if (seen.has(m.key)) continue;
         seen.add(m.key);
         out.push({

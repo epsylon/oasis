@@ -94,7 +94,7 @@ describe('parliament: which government prevails when two peers elected apart', (
   });
 
   t('a complete tie is broken the same way on every machine', () => {
-    const one = term({ id: '%aaa.sha256', population: 5, createdAt: '2030-01-01T00:00:00.000Z' });
+    const one = term({ id: '%aaa.sha256', population: 5, createdAt: '2050-01-01T00:00:00.000Z' });
     const two = term({ id: '%bbb.sha256', population: 5, createdAt: '2020-01-01T00:00:00.000Z' });
 
     const straight = collapseOverlappingTerms([one, two])[0].id;

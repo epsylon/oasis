@@ -1,6 +1,8 @@
 const { eq, ok, notOk, throwsAsync } = require('../../helpers/assert');
 const { makeNetwork, makePeer } = require('../../helpers/setup');
 
+const nextYear = new Date(Date.now() + 365 * 86400000).toISOString().slice(0, 10);
+
 describe('opinions: cast + list', (t) => {
   t('A creates content (audio) then casts opinion via opinions model', async () => {
     const net = makeNetwork(); const A = makePeer(net); A.setActor();
@@ -223,7 +225,7 @@ describe('opinions: what was rated stays as it was', (t) => {
     const net = makeNetwork(); const A = makePeer(net); const B = makePeer(net);
     A.setActor();
     const bm = await A.use('bookmarks').createBookmark('https://example.org', [], 'desc', '2026-01-01');
-    const vote = await A.use('votes').createVote('Same question?', '2026-12-31', ['YES', 'NO']);
+    const vote = await A.use('votes').createVote('Same question?', nextYear, ['YES', 'NO']);
     B.setActor();
     await B.use('bookmarks').createOpinion(bm.key, 'useful');
     await B.use('votes').createOpinion(vote.key, 'interesting');

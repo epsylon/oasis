@@ -3,6 +3,7 @@ const { renderPublishAtField, template, i18n, userLink, renderStateChip, renderL
 const { renderEncryptedChip, renderScopeChip } = require("./clearnet_view")
 const moment = require("../server/node_modules/moment")
 const { config } = require("../server/SSB_server.js")
+const { renderStyledText } = require("../backend/renderStyledText")
 
 const userId = config.keys.id
 
@@ -325,6 +326,7 @@ exports.singlePadView = async (pad, entries, params) => {
   const lastEntry = canonicalEntries.length > 0 ? canonicalEntries[canonicalEntries.length - 1] : null
   const currentText = lastEntry ? lastEntry.text : ""
 
+  const padPeople = new Set([pad.author, ...(Array.isArray(pad.members) ? pad.members : [])].filter(Boolean))
   const linesOfChunks = (list) => {
     const rows = [[]]
     for (const c of list) {
@@ -343,7 +345,7 @@ exports.singlePadView = async (pad, entries, params) => {
       ...rows.map((segs, i) => tr({ id: `L${i + 1}` },
         td({ class: "pad-line-num" }, a({ href: `#L${i + 1}` }, String(i + 1))),
         td({ class: "pad-line-text" }, segs.length
-          ? segs.map(sg => span({ class: "pad-author-span " + memberColorClass(pad.members, sg.author) }, sg.text))
+          ? segs.map(sg => span({ class: "pad-author-span " + memberColorClass(pad.members, sg.author) }, ...renderStyledText(sg.text, { linksOnly: true, mentionScope: padPeople })))
           : (i === 0 && !list.length ? span({ class: "pad-line-placeholder" }, i18n.padNoEntries || "No entries yet.") : " "))
       ))
     )

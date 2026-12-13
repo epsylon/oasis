@@ -36,8 +36,6 @@ Modules with a CLEARNET choice: audios, videos, images, documents, files, torren
 
 Content of a **public tribe** has its own reach level, chosen by its members: TRIBE, OASIS or CLEARNET. CLEARNET is only offered for the kinds of content that also have it outside tribes. What they open to the CLEARNET is served on the tribe's page under `/c/tribe/…` and listed in the HUB with the public tribes. Private tribes never appear.
 
-Public pages show what the author published, never what other inhabitants added to it: confirmations, signatures, requests, attendees, votes and comments stay inside Oasis.
-
 The page of a CLEARNET room also shows it live: the PUB stays inside the room and serves its picture and sound, never names nor participants. Everyone inside the room sees that it is public. Images on public pages can be enlarged, and the picture of a room can also be shown at full screen.
 
 ## Exposing it on the web

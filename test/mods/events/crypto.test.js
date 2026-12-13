@@ -5,7 +5,7 @@ describe('events: crypto', (t) => {
   t('public event is published as plaintext', async () => {
     const net = makeNetwork();
     const A = makePeer(net); A.setActor();
-    const r = await A.use('events').createEvent('Open meetup', 'desc', '2030-12-01T20:00:00Z', 'plaza', 0, '', [], [], 'public', '');
+    const r = await A.use('events').createEvent('Open meetup', 'desc', '2050-12-01T20:00:00Z', 'plaza', 0, '', [], [], 'public', '');
     ok(r && r.key);
     const ev = await A.use('events').getEventById(r.key);
     eq(ev.title, 'Open meetup');
@@ -16,7 +16,7 @@ describe('events: crypto', (t) => {
   t('private event encrypts content and exposes encrypted flag', async () => {
     const net = makeNetwork();
     const A = makePeer(net); A.setActor();
-    const r = await A.use('events').createEvent('Secret meetup', 'sensitive', '2030-12-01T20:00:00Z', 'undisclosed', 0, '', [], [], 'private', '');
+    const r = await A.use('events').createEvent('Secret meetup', 'sensitive', '2050-12-01T20:00:00Z', 'undisclosed', 0, '', [], [], 'private', '');
     ok(r && r.key);
     const ev = await A.use('events').getEventById(r.key);
     eq(ev.title, 'Secret meetup');
@@ -28,7 +28,7 @@ describe('events: crypto', (t) => {
     const net = makeNetwork();
     const A = makePeer(net); const B = makePeer(net);
     A.setActor();
-    const r = await A.use('events').createEvent('Members only', 'private text', '2030-12-01T20:00:00Z', 'home', 0, '', [], [], 'private', '');
+    const r = await A.use('events').createEvent('Members only', 'private text', '2050-12-01T20:00:00Z', 'home', 0, '', [], [], 'private', '');
     B.setActor();
     let threw = false;
     try { await B.use('events').getEventById(r.key); } catch (_) { threw = true; }
@@ -39,7 +39,7 @@ describe('events: crypto', (t) => {
     const net = makeNetwork();
     const A = makePeer(net); const B = makePeer(net);
     A.setActor();
-    const r = await A.use('events').createEvent('Invite-only', 'private', '2030-12-01T20:00:00Z', 'somewhere', 0, '', [], [], 'private', '');
+    const r = await A.use('events').createEvent('Invite-only', 'private', '2050-12-01T20:00:00Z', 'somewhere', 0, '', [], [], 'private', '');
     const { code } = await A.use('events').generateInvite(r.key);
     eq(typeof code, 'string');
     eq(code.length, 32);
@@ -55,7 +55,7 @@ describe('events: crypto', (t) => {
   t('public → private toggle generates a key and encrypts subsequent reads', async () => {
     const net = makeNetwork();
     const A = makePeer(net); A.setActor();
-    const r = await A.use('events').createEvent('Switch test', 'public-initially', '2030-12-01T20:00:00Z', 'public-loc', 0, '', [], [], 'public', '');
+    const r = await A.use('events').createEvent('Switch test', 'public-initially', '2050-12-01T20:00:00Z', 'public-loc', 0, '', [], [], 'public', '');
     let ev = await A.use('events').getEventById(r.key);
     eq(ev.isPublic, 'public');
     notOk(ev.encrypted);
@@ -69,7 +69,7 @@ describe('events: crypto', (t) => {
   t('private → public toggle stops encrypting future updates', async () => {
     const net = makeNetwork();
     const A = makePeer(net); A.setActor();
-    const r = await A.use('events').createEvent('Open soon', 'will become public', '2030-12-01T20:00:00Z', 'somewhere', 0, '', [], [], 'private', '');
+    const r = await A.use('events').createEvent('Open soon', 'will become public', '2050-12-01T20:00:00Z', 'somewhere', 0, '', [], [], 'private', '');
     const upd = await A.use('events').updateEventById(r.key, { isPublic: 'public' });
     const ev = await A.use('events').getEventById(upd.key);
     eq(ev.isPublic, 'public');
@@ -80,7 +80,7 @@ describe('events: crypto', (t) => {
     const net = makeNetwork();
     const A = makePeer(net); const B = makePeer(net);
     A.setActor();
-    const r = await A.use('events').createEvent('A event', 'd', '2030-12-01T20:00:00Z', '', 0, '', [], [], 'private', '');
+    const r = await A.use('events').createEvent('A event', 'd', '2050-12-01T20:00:00Z', '', 0, '', [], [], 'private', '');
     B.setActor();
     let threw = false;
     try { await B.use('events').generateInvite(r.key); } catch (_) { threw = true; }
@@ -90,7 +90,7 @@ describe('events: crypto', (t) => {
   t('public event invite generation is rejected', async () => {
     const net = makeNetwork();
     const A = makePeer(net); A.setActor();
-    const r = await A.use('events').createEvent('Public', 'd', '2030-12-01T20:00:00Z', '', 0, '', [], [], 'public', '');
+    const r = await A.use('events').createEvent('Public', 'd', '2050-12-01T20:00:00Z', '', 0, '', [], [], 'public', '');
     let threw = false;
     try { await A.use('events').generateInvite(r.key); } catch (_) { threw = true; }
     ok(threw);
@@ -100,7 +100,7 @@ describe('events: crypto', (t) => {
     const net = makeNetwork();
     const A = makePeer(net); const B = makePeer(net); const C = makePeer(net);
     A.setActor();
-    const r = await A.use('events').createEvent('Gala', 'private', '2030-12-01T20:00:00Z', 'hall', 0, '', [], [], 'private', '');
+    const r = await A.use('events').createEvent('Gala', 'private', '2050-12-01T20:00:00Z', 'hall', 0, '', [], [], 'private', '');
     const { code } = await A.use('events').generateOpenInvite(r.key);
     eq(typeof code, 'string');
     eq((await A.use('events').getOpenInvite(r.key)).code, code);
@@ -125,7 +125,7 @@ describe('events: open invitations', (t) => {
   t('an open invitation marker published by someone else for my event is ignored', async () => {
     const net = makeNetwork(); const A = makePeer(net); const S = makePeer(net);
     A.setActor();
-    const r = await A.use('events').createEvent('Garden day', 'd', '2030-12-01T20:00:00Z', 'garden', 0, '', [], [], 'private', '');
+    const r = await A.use('events').createEvent('Garden day', 'd', '2050-12-01T20:00:00Z', 'garden', 0, '', [], [], 'private', '');
     const ssbS = await S.cooler.open();
     await new Promise((res, rej) => ssbS.publish({ type: 'event-open-invite', v: 1, target: r.key, code: 'f'.repeat(32), by: A.keypair.id, createdAt: new Date().toISOString() }, (e) => e ? rej(e) : res()));
     eq(await A.use('events').getOpenInvite(r.key), null, 'no open invitation appears');
@@ -134,7 +134,7 @@ describe('events: open invitations', (t) => {
   t('a key planted by a stranger is ignored', async () => {
     const net = makeNetwork(); const A = makePeer(net); const B = makePeer(net); const S = makePeer(net);
     A.setActor();
-    const r = await A.use('events').createEvent('Closed doors', 'd', '2030-12-01T20:00:00Z', 'home', 0, '', [], [], 'private', '');
+    const r = await A.use('events').createEvent('Closed doors', 'd', '2050-12-01T20:00:00Z', 'home', 0, '', [], [], 'private', '');
     const ssbKeys = require('../../../src/server/node_modules/ssb-keys');
     const planted = require('crypto').randomBytes(32).toString('hex');
     S.setActor();
@@ -150,7 +150,7 @@ describe('events: open invitations', (t) => {
     const pause = () => new Promise(r => setTimeout(r, 5));
     const keysOf = (P) => require('../../../src/models/crypto_model')(P.configDir).scope('events');
     A.setActor();
-    const r = await A.use('events').createEvent('Rotating', 'd', '2030-12-01T20:00:00Z', 'home', 0, '', [], [], 'private', '');
+    const r = await A.use('events').createEvent('Rotating', 'd', '2050-12-01T20:00:00Z', 'home', 0, '', [], [], 'private', '');
     const codeB = (await A.use('events').generateInvite(r.key)).code;
     const codeC = (await A.use('events').generateInvite(r.key)).code;
     B.setActor(); await B.use('events').joinByInvite(codeB);

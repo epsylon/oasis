@@ -27,10 +27,19 @@ const linkTarget = (raw) => {
   return namespaced ? namespaced[1].trim() : s;
 };
 
+const OWN_URL_RE = /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(\/\S*)?$/i;
+const placeOf = (raw) => {
+  const s = String(raw || '').trim();
+  const own = OWN_URL_RE.exec(s);
+  const path = own ? (own[1] || '/') : /^\/(?![\/\\])\S*$/.test(s) ? s : null;
+  return path && !/^\/wiki\//.test(path) ? path : null;
+};
+
 const extractWikiLinks = (text) => {
   const out = [];
   const seen = new Set();
   for (const m of String(text || '').matchAll(WIKILINK_RE)) {
+    if (placeOf(m[1])) continue;
     const slug = slugify(linkTarget(m[1]));
     if (!slug || seen.has(slug)) continue;
     seen.add(slug);
@@ -481,4 +490,4 @@ module.exports = ({ cooler, cryptoModel = null, tribesModel = null }) => {
   };
 };
 
-Object.assign(module.exports, { WIKILINK_RE, slugify, linkTarget, extractWikiLinks });
+Object.assign(module.exports, { WIKILINK_RE, slugify, linkTarget, placeOf, extractWikiLinks });

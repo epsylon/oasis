@@ -262,7 +262,7 @@ const renderBooking = (route, b) =>
         b.mine && (b.status === "PENDING" || b.status === "CONFIRMED") ? bookingStatusForm(route, b, "CANCELLED", "delete-btn", i18n.logisticsCancelBooking) : null
       )
     ),
-    b.notes ? p({ class: "logistics-booking-notes" }, b.notes) : null,
+    b.notes ? p({ class: "logistics-booking-notes" }, ...renderStyledText(String(b.notes))) : null,
     b.orderRef ? p({ class: "job-meta-line" }, a({ href: b.orderRef, class: "user-link" }, `🛍 ${i18n.logisticsOrderLink}`)) : null,
     b.receipt ? p({ class: "logistics-receipt" }, `🧾 ${i18n.logisticsReceiptLabel}: ${b.receipt}`) : null,
     route.isOwner && b.status === "CONFIRMED"
@@ -292,7 +292,7 @@ const renderRatings = (route) =>
     route.ratings.length
       ? div({ class: "logistics-ratings-list" }, ...route.ratings.map(r => div({ class: "logistics-rating" },
           renderCardTop(null, null, { author: r.author, date: r.createdAt, chips: [renderStateChip("whole", "", stars(r.score), "data")] }),
-          r.text ? p(r.text) : null
+          r.text ? p(...renderStyledText(String(r.text))) : null
         )))
       : p(route.closed ? i18n.logisticsNoRatings : i18n.logisticsRatingsWhenClosed),
     route.canRate

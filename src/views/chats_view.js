@@ -108,7 +108,7 @@ const renderChatCard = exports.renderChatCard = (chat, filter, params = {}) => {
           a({ href: `/chats/${encodeURIComponent(chat.key)}#chat-latest` }, chat.title || i18n.chatUntitled)
         )
       ),
-      chat.description ? p({ class: "tribe-card-description" }, chat.description) : null,
+      chat.description ? p({ class: "tribe-card-description" }, ...renderStyledText(String(chat.description))) : null,
       null
     )
   )
@@ -148,7 +148,13 @@ const renderChatForm = (filter, chat = {}, params = {}) => {
   )
 }
 
-const renderMessageText = (text) => span({ class: "chat-message-text" }, ...renderStyledText(String(text || "")))
+const chatPeople = new WeakMap()
+const peopleOf = (chat) => {
+  if (!chat || typeof chat !== "object") return null
+  if (!chatPeople.has(chat)) chatPeople.set(chat, new Set([chat.author, ...(Array.isArray(chat.members) ? chat.members : [])].filter(Boolean)))
+  return chatPeople.get(chat)
+}
+const renderMessageText = (text, chat) => span({ class: "chat-message-text" }, ...renderStyledText(String(text || ""), { mentionScope: peopleOf(chat) }))
 
 const chatActivityTs = (c) => Math.max(
   Number(c.lastMsgAt || 0),
@@ -303,7 +309,7 @@ const renderMessage = (msg, chat, opts = {}) => {
       pinBtn,
       isSelf ? null : renderSenderLink(msg.author, isAuthor),
       quote,
-      renderMessageText(msg.text || ""),
+      renderMessageText(msg.text || "", chat),
       imageNode ? div({ class: "chat-message-image-wrap" }, imageNode) : null,
       actionsRow || timeNode
     )

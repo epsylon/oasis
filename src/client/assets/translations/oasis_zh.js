@@ -778,7 +778,7 @@ module.exports = {
     feedBannerDismiss: "知道了",
     spreadContent: "复制",
     welcomePmSubject: "Hello World!",
-    welcomePmBody: "欢迎来到 Oasis — 一个自由、点对点、联邦化且加密的社交网络，采用仅限邀请的分布式架构。\n\n一些值得开始探索的地方：\n\n- [/avatar](/profile) —— 编辑你的头像、名字、简介以及在公开侧显示哪些模块。\n- /settings — 调整你的本地实例：语言、主题、模块、隐私和同步。\n- /invites —— 添加一个 pub，与更广泛的网络联邦。\n- /peers —— 查看谁已连接，重新扫描局域网，导出或导入对等节点列表。\n- /inhabitants —— 发现并访问其他居民的头像。\n- /tribes —— 创建或加入端到端加密的私人小组。\n- /search — 按类型搜索网络内容。\n\n一些值得连接的地方：\n\n- /multiverse — 管理你的其他多元宇宙账户，包括发送和接收内容。\n\n这条消息是私下从你发给你自己的，因此无需任何连接即可接收。",
+    welcomePmBody: "欢迎来到 Oasis — 一个自由、点对点、联邦化且加密的社交网络，采用仅限邀请的分布式架构。\n\n一些值得开始探索的地方：\n\n- /profile —— 编辑你的头像、名字、简介以及在公开侧显示哪些模块。\n- /settings — 调整你的本地实例：语言、主题、模块、隐私和同步。\n- /invites —— 添加一个 pub，与更广泛的网络联邦。\n- /peers —— 查看谁已连接，重新扫描局域网，导出或导入对等节点列表。\n- /inhabitants —— 发现并访问其他居民的头像。\n- /tribes —— 创建或加入端到端加密的私人小组。\n- /search — 按类型搜索网络内容。\n\n一些值得连接的地方：\n\n- /multiverse — 管理你的其他多元宇宙账户，包括发送和接收内容。\n\n这条消息是私下从你发给你自己的，因此无需任何连接即可接收。",
     profileSensorsSectionTitle: "传感器",
     profileVisibilityActivity: "活跃度",
     profileDeviceLockedHint: "此传感器始终开启：它让其他人看到你从哪个设备连接，并且无法关闭。",

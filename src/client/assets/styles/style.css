@@ -2225,6 +2225,7 @@ width:100%; max-width:200px; max-height:300px; object-fit:cover; margin:16px 0; 
 .internal-link:hover{background:rgba(128,128,128,.25);text-decoration:none}
 .internal-link-kind{font-weight:700;letter-spacing:1px;font-size:.8em}
 .internal-link-id{font-family:monospace;opacity:.75;font-size:.8em}
+.internal-link-title{max-width:32ch;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:.9em;font-weight:600}
 .zoom-link img{cursor:zoom-in}
 .link-lightbox .link-box{display:flex;flex-direction:column;gap:10px;width:min(92vw,640px);background:#1e1f23;border:1px solid #333;border-radius:10px;padding:18px;box-sizing:border-box}
 .link-box-row{display:flex;flex-direction:column;gap:4px}
@@ -3439,20 +3440,6 @@ width:100%; max-width:200px; max-height:300px; object-fit:cover; margin:16px 0; 
   border-radius: 8px;
 }
 
-.highlighted-reply {
-  background-color: #ffe5b4 !important;
-}
-
-.forum-comment.highlighted-reply {
-  background-color: #ffa400 !important;
-  transition: background 0.3s ease;
-}
-
-.forum-comment.level-0 { margin-left: 0; }
-.forum-comment.level-1 { margin-left: 20px; }
-.forum-comment.level-2 { margin-left: 40px; }
-.forum-comment.level-3 { margin-left: 60px; }
-
 .filter-group {
   display: flex;
   flex-wrap: wrap;
@@ -3493,8 +3480,6 @@ width:100%; max-width:200px; max-height:300px; object-fit:cover; margin:16px 0; 
 .tribe-forum-filters {
   margin-bottom: 16px;
 }
-
-.forum-comment.level-4 { margin-left: 80px; }
 
 /*blockexplorer*/
 .blockchain-view {
@@ -3892,7 +3877,6 @@ a.pm-btn:hover { text-decoration: none }
 .thread-level-6 { margin-left: 96px; border-left: 3px solid #ffa300; padding-left: 12px }
 .thread-level-7 { margin-left: 112px; border-left: 3px solid #ffa300; padding-left: 12px }
 .thread-level-8 { margin-left: 128px; border-left: 3px solid #ffa300; padding-left: 12px }
-.pm-quote { border-left: 3px solid #ffa300; margin: 8px 0; padding: 8px 12px; opacity: 0.75; font-size: 13px; border-radius: 0 6px 6px 0 }
 
 /*projects*/
 .project-actions {
@@ -6318,6 +6302,9 @@ details[open] > .school-lesson-summary .school-lesson-summary-title::after{conte
 .pad-author-swatch{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:6px;vertical-align:middle;border:1px solid #000}
 .pad-readonly-colored{background:#fff;color:#111;padding:12px;border-radius:4px;min-height:120px;white-space:pre-wrap;word-break:break-word;font-family:inherit;font-size:.95rem;border:1px solid #aaa;margin-bottom:10px}
 .pad-author-span{padding:1px 2px;border-radius:2px}
+.pad-lines .pad-line-text a,.pad-lines .pad-line-text a:hover,.pad-lines .pad-line-text a.user-link.mention-link,.pad-lines .pad-line-text a.user-link.mention-link:hover{display:inline;margin:0;padding:0;border:0;border-radius:0;background:transparent;color:inherit;font:inherit;letter-spacing:0;text-decoration:underline}
+.pad-lines .pad-line-text a span{font:inherit;letter-spacing:0;opacity:1}
+.pad-lines .pad-line-text .internal-link-kind{margin-right:.5ch}
 .pad-members-section{margin-top:12px;border:none}
 .feed-error-msg{margin:8px 0 12px;padding:10px 14px;border-left:4px solid #e74c3c;background:rgba(231,76,60,.12);border-radius:6px}
 .feed-error-msg p{margin:0}
@@ -9403,14 +9390,31 @@ div:has(>.card-top):not(.tribe-side){padding:8px 16px 12px !important;border-rad
 .forum-vote-column .score-btn{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:34px;min-width:0;height:28px;padding:0;font-size:15px;line-height:1;border-radius:6px;background:#FFA500;color:#000;font-weight:bold;transition:background-color .2s ease-in-out}
 .forum-vote-column .score-btn:hover{background:#cc8500}
 .forum-vote-column .score-total{font-size:28px;min-height:0;color:#FFA500}
-.forum-vote-column,.forum-vote-column .forum-score-box,.forum-vote-column .forum-score-form,.forum-vote-counts,.forum-main,.forum-main .forum-reply-text,.forum-main .forum-body{border:0 !important;background:transparent !important;box-shadow:none !important;padding:0;margin:0}
+.forum-vote-column,.forum-vote-column .forum-score-box,.forum-vote-column .forum-score-form,.forum-vote-counts,.forum-main,.forum-reply-text,.forum-main .forum-body{border:0 !important;background:transparent !important;box-shadow:none !important;padding:0;margin:0}
 .forum-vote-column{padding-right:12px;border-right:1px solid #555 !important}
 .forum-vote-counts{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:.8em;font-weight:600;line-height:1.25}
 .forum-vote-counts .votes-count{color:#2ecc71}
 .forum-vote-counts .votes-count-negative{margin-left:0;color:#e74c3c}
 .forum-main{flex:1 1 auto;min-width:0}
-.forum-comment{display:block}
-.forum-reply-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 6px 0}
+.forum-comment{display:block;padding:10px 12px;margin:0 0 6px 0;scroll-margin-top:12px}
+.forum-comment:target{outline:2px solid currentColor;outline-offset:1px}
+.forum-comment.highlighted-reply{border:1px solid #ffa500;box-shadow:inset 3px 0 0 #ffa500}
+.forum-top-mark{margin-left:auto;padding:1px 8px;border:1px solid #ffa500;border-radius:10px;color:#ffa500;font-size:.75em;font-weight:700;letter-spacing:.5px;white-space:nowrap}
+.chat-bubble-row:target .chat-message{outline:2px solid currentColor;outline-offset:1px}
+.forum-topic{margin:0 0 14px 0;padding:0;border:0;background:transparent;box-shadow:none}
+.forum-replies{margin:0 0 0 18px;padding:0 0 0 12px;border:0;border-left:2px solid rgba(128,128,128,.45);border-radius:0;background:transparent;box-shadow:none}
+.forum-replies > .forum-comment:last-child{margin-bottom:0}
+.forum-reply-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:0 0 6px 0;padding:0;border:0;background:transparent;box-shadow:none}
+.forum-reply-head .card-byline{margin:0;padding:0;border:0;background:transparent;box-shadow:none}
+.forum-votes{display:inline-flex;align-items:center;gap:6px;margin:0}
+.forum-vote{min-width:0;width:auto;padding:2px 10px;border:1px solid rgba(128,128,128,.5);border-radius:10px;background:transparent;font-size:.8em;font-weight:700;line-height:1.5;cursor:pointer}
+.forum-vote:hover{background:rgba(128,128,128,.2)}
+.forum-vote-up{color:#2ecc71}
+.forum-vote-down{color:#e74c3c}
+.forum-reply-to{display:flex;align-items:baseline;gap:8px;max-width:100%;margin:0 0 6px 0;padding:2px 8px;border-left:2px solid rgba(128,128,128,.6);font-size:.85em;text-decoration:none;opacity:.8}
+.forum-reply-to:hover{opacity:1;text-decoration:none}
+.forum-reply-to-who{font-weight:700;white-space:nowrap}
+.forum-reply-to-text{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .forum-reply-text p{margin:0 0 6px 0}
 .forum-comment .forum-inline-reply{margin-top:8px}
 .graphos-statsbar{display:flex;align-items:center;flex-wrap:wrap;gap:8px 10px}
@@ -9473,8 +9477,8 @@ label.poll-choice-head[for]{cursor:pointer}
 .support-pill:hover{background:rgba(128,128,128,.25) !important}
 .tribe-open-join{margin:0;padding:0 !important;border:0 !important;background:transparent !important}
 .tribe-open-join .tribe-action-btn{margin:0;padding:4px 10px;font-size:12px}
-.message-text a.oasis-md-link[href^="/qr-action/join/"]{display:inline-block;margin:6px 0;padding:8px 14px;border-radius:4px;background:#ff6600;color:#fff;font-weight:700;text-decoration:none}
-.message-text a.oasis-md-link[href^="/qr-action/join/"]:hover{background:#ffa500}
+.message-text a.styled-link[href^="/qr-action/join/"]{display:inline-block;margin:6px 0;padding:8px 14px;border-radius:4px;background:#ff6600;color:#fff;font-weight:700;text-decoration:none}
+.message-text a.styled-link[href^="/qr-action/join/"]:hover{background:#ffa500}
 .layout-switch > form{display:contents}
 .layout-switch .layout-switch-btn{display:inline-flex;align-items:center;justify-content:center;min-width:34px}
 .layout-switch .layout-switch-btn .btn-icon{display:inline-flex;width:1.35em;height:1.35em;line-height:0}

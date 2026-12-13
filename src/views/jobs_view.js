@@ -721,8 +721,8 @@ exports.clearnetJobView = async (job) => {
   const { escapeHtml: esc, renderRichText, renderKindTag, renderTagChips, blobUrl: cnBlob, renderClearnetPage } = require('./clearnet_view');
   const title = esc(job.title || i18n.cnKindJob);
   const desc = renderRichText(job.description || '');
-  const req = esc(job.requirements || '');
-  const tasks = esc(job.tasks || '');
+  const req = renderRichText(job.requirements || '');
+  const tasks = renderRichText(job.tasks || '');
   const lang = esc(String(job.languages || '').toUpperCase());
   const loc = esc(String(job.location || '').toUpperCase());
   const jobType = String(job.job_type || '').toLowerCase();

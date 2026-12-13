@@ -12,7 +12,7 @@ const publishRaw = async (peer, content) => {
   const ssb = await peer.cooler.open();
   return new Promise((res, rej) => ssb.publish(content, (e, r) => (e ? rej(e) : res(r))));
 };
-const FUTURE = '2030-12-31T00:00:00.000Z';
+const FUTURE = '2050-12-31T00:00:00.000Z';
 
 describe('security: replaces-overwrite hijack (CWE content spoofing)', (t) => {
 
@@ -299,7 +299,7 @@ describe('security: replaces-overwrite hijack (CWE content spoofing)', (t) => {
   t('tasks: B cannot overwrite A task title via replaces', async () => {
     const net = makeNetwork(); const A = makePeer(net); const B = makePeer(net);
     A.setActor();
-    const r = await A.use('tasks').createTask('Original Task', 'd', '2030-12-31T00:00:00.000Z', '2030-12-31T01:00:00.000Z', 'MEDIUM', '', ['t'], true);
+    const r = await A.use('tasks').createTask('Original Task', 'd', '2050-12-31T00:00:00.000Z', '2050-12-31T01:00:00.000Z', 'MEDIUM', '', ['t'], true);
     const aId = r.key; const aAuthor = await idOf(A);
     B.setActor();
     await publishRaw(B, { type: 'task', replaces: aId, title: 'HIJACKED', author: aAuthor, assignees: [], opinions: {}, opinions_inhabitants: [], status: 'OPEN', createdAt: new Date().toISOString() });
@@ -310,7 +310,7 @@ describe('security: replaces-overwrite hijack (CWE content spoofing)', (t) => {
   t('tasks: B legitimate assignee toggle + opinion are preserved', async () => {
     const net = makeNetwork(); const A = makePeer(net); const B = makePeer(net);
     A.setActor();
-    const r = await A.use('tasks').createTask('T', 'd', '2030-12-31T00:00:00.000Z', '2030-12-31T01:00:00.000Z', 'MEDIUM', '', ['t'], true);
+    const r = await A.use('tasks').createTask('T', 'd', '2050-12-31T00:00:00.000Z', '2050-12-31T01:00:00.000Z', 'MEDIUM', '', ['t'], true);
     const bId = await idOf(B);
     B.setActor();
     await B.use('tasks').toggleAssignee(r.key);
@@ -374,10 +374,10 @@ describe('security: replaces-overwrite hijack (CWE content spoofing)', (t) => {
   t('events: B cannot overwrite A event title via replaces', async () => {
     const net = makeNetwork(); const A = makePeer(net); const B = makePeer(net);
     A.setActor();
-    const r = await A.use('events').createEvent('Original Event', 'd', '2030-12-31T00:00:00.000Z', 'here', 0, '', [], ['t'], 'public', '', false);
+    const r = await A.use('events').createEvent('Original Event', 'd', '2050-12-31T00:00:00.000Z', 'here', 0, '', [], ['t'], 'public', '', false);
     const aId = r.key; const aAuthor = await idOf(A);
     B.setActor();
-    await publishRaw(B, { type: 'event', replaces: aId, title: 'HIJACKED', organizer: aAuthor, isPublic: 'public', date: '2030-12-31T00:00:00.000Z', attendees: [], opinions: {}, opinions_inhabitants: [], createdAt: new Date().toISOString() });
+    await publishRaw(B, { type: 'event', replaces: aId, title: 'HIJACKED', organizer: aAuthor, isPublic: 'public', date: '2050-12-31T00:00:00.000Z', attendees: [], opinions: {}, opinions_inhabitants: [], createdAt: new Date().toISOString() });
     const ev = await A.use('events').getEventById(aId);
     eq(ev.title, 'Original Event', 'event title must NOT be hijacked');
   });
@@ -385,7 +385,7 @@ describe('security: replaces-overwrite hijack (CWE content spoofing)', (t) => {
   t('events: B legitimate attendance + opinion are preserved', async () => {
     const net = makeNetwork(); const A = makePeer(net); const B = makePeer(net);
     A.setActor();
-    const r = await A.use('events').createEvent('E', 'd', '2030-12-31T00:00:00.000Z', 'here', 0, '', [], ['t'], 'public', '', false);
+    const r = await A.use('events').createEvent('E', 'd', '2050-12-31T00:00:00.000Z', 'here', 0, '', [], ['t'], 'public', '', false);
     const bId = await idOf(B);
     B.setActor();
     await B.use('events').toggleAttendee(r.key);

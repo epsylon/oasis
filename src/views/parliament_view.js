@@ -322,7 +322,7 @@ const GovernmentCard = (g, meta, hemicycle = null, seatsMode = 'election', house
             tbody(
               tr(
                 td({ class: 'parliament-actor-col' }, div({ class: 'leader-cell' }, actorLink)),
-                td({ class: 'parliament-description-col' }, p(actorBio || '-'))
+                td({ class: 'parliament-description-col' }, p(...renderStyledText(String(actorBio || '-'))))
               ),
               membersRow
             )
@@ -618,7 +618,7 @@ const RevocationsList = (revocations) => {
       br(),
       div(
         h2(titleNode),
-        p(pItem.reasons || '')
+        p(...renderStyledText(String(pItem.reasons || '')))
       ),
       pItem.deadline
         ? div(
@@ -679,7 +679,7 @@ const FutureRevocationsList = (rows) => {
       parliamentTop(pItem, '/parliament?filter=revocations'),
       pItem.method ? div({ class: 'card-field' }, span({ class: 'card-label' }, i18n.parliamentGovMethod.toUpperCase() + ': '), span({ class: 'card-value' }, pItem.method)) : null,
       h2(pItem.title || pItem.lawTitle || ''),
-      p(pItem.reasons || ''),
+      p(...renderStyledText(String(pItem.reasons || ''))),
       commentsBlock(null, pItem, '/parliament?filter=revocations', pItem.title || pItem.lawTitle || '')
     )
   );
@@ -734,7 +734,7 @@ const LawsList = (laws, comments = null) => {
         ? div({ class: 'card-field' }, span({ class: 'card-label' }, (i18n.parliamentLawHouse + ': ').toUpperCase()), span({ class: 'card-value' }, a({ href: `/larp/${encodeURIComponent(l.houseKey)}` }, l.houseName || l.houseKey)))
         : div({ class: 'card-field' }, span({ class: 'card-label' }, (i18n.parliamentGovMethod + ': ').toUpperCase()), span({ class: 'card-value' }, l.method)),
       h2(l.question || ''),
-      p(l.description || ''),
+      p(...renderStyledText(String(l.description || ''))),
       showMetricsFlag ? div({ class: 'card-field' }, span({ class: 'card-label' }, (i18n.parliamentVotesNeeded + ': ').toUpperCase()), span({ class: 'card-value' }, String(needed))) : null,
       showMetricsFlag ? div({ class: 'card-field' }, span({ class: 'card-label' }, (i18n.parliamentVotesSlashTotal + ': ').toUpperCase()), span({ class: 'card-value' }, `${yes}/${total}`)) : null,
       commentsBlock(comments, l, '/parliament?filter=laws', l.question || '')
@@ -831,7 +831,7 @@ const HistoricalList = (rows, metasByKey = {}) => {
         ? div(
             { class: 'actor-meta' },
             meta.avatarUrl ? img({ src: meta.avatarUrl, alt: '', class: 'avatar--lg' }) : null,
-            meta.bio ? p({ class: 'bio' }, meta.bio) : null
+            meta.bio ? p({ class: 'bio' }, ...renderStyledText(String(meta.bio))) : null
           )
         : null,
       showMembers

@@ -1,6 +1,6 @@
 const { a, img, video, audio, span, strong, em, u, s: strike, code, div, textarea, object } = require("../server/node_modules/hyperaxe");
 const i18nBase = require("../client/assets/translations/i18n");
-const { WIKILINK_RE, slugify, linkTarget } = require("../models/wiki_model");
+const { WIKILINK_RE, slugify, linkTarget, placeOf } = require("../models/wiki_model");
 const nameCache = require("./nameCache");
 const { WORD_CHARS } = require("./word_chars");
 
@@ -23,6 +23,7 @@ const HEADER_SPACED_RE = /^[ \t]*(#{1,6})[ \t]+([^\n]{1,200}?)[ \t]*#*[ \t]*(?:\
 const QUOTE_RE = /^[ \t]*>[ \t]?([^\n]*)(?:\n(?:[ \t]*\n)*|$)/gm;
 const BULLET_RE = /^([ \t]*)-[ \t]+([^\n]+)(?:\n(?:[ \t]*\n)*|$)/gm;
 const NUMBER_RE = /^([ \t]*)(\d{1,3})([.)])[ \t]+([^\n]+)(?:\n(?:[ \t]*\n)*|$)/gm;
+const ITEM_GAP_RE = /\n[ \t]*\n/;
 const BOLD_RE = /\*\*(?!\s)((?:[^*\n]|\*(?!\*))+?)(?<!\s)\*\*/g;
 const UNDERLINE_RE = /(?<![A-Za-z0-9])__(?!\s)((?:[^_\n]|_(?!_))+?)(?<!\s)__(?![A-Za-z0-9])/g;
 const STRIKE_RE = /~~(?!\s)([^~\n]+?)(?<!\s)~~/g;
@@ -35,14 +36,25 @@ const BLOB_PDF_RE = /\[pdf:([^\]\[\n]{0,160})\]\(\s*(&[^)\s]{1,120}\.sha256|\/bl
 const BLOB_TORRENT_RE = /\[torrent:([^\]\[\n]{0,160})\]\(\s*(&[^)\s]{1,120}\.sha256|\/blob\/sealed\/[^)\s]{1,600})\s*\)/g;
 const BLOB_FILE_RE = /(?<!!)\[(?!(?:video|audio|pdf|torrent):)([^\]\n]{1,160})\]\(\s*(&[^)\s]+\.sha256|\/blob\/sealed\/[^)\s]{1,600})\s*\)/g;
 const MD_MENTION_RE = /\[@([^\]\[\n]{1,120})\]\(@?([A-Za-z0-9+/=.\-]{1,120}\.ed25519)\)/g;
-const RAW_MENTION_RE = /@([A-Za-z0-9+/=.\-]+\.ed25519)/g;
+const RAW_MENTION_RE = /@([A-Za-z0-9+/]{43}=\.ed25519)/g;
 const BARE_MENTION_RE = new RegExp(`(^|[^${WORD_CHARS}\\[\\]/@])@([${WORD_CHARS}.\\-]{1,64})(?=$|[^${WORD_CHARS}/+=])`, 'g');
 let mentionResolver = null;
 const setMentionResolver = (fn) => { mentionResolver = typeof fn === 'function' ? fn : null; };
 const bareMentionName = (token) => (/\.ed25519$/i.test(token) ? '' : token.replace(/[.\-]+$/, ''));
 const MENTION_EXTRA_WORDS = 3;
 const NEXT_NAME_WORD_RE = new RegExp(`^ ([${WORD_CHARS}.\\-]{1,64})`);
-const resolveBareMention = (text, nameStart, token, resolver = mentionResolver) => {
+const mentionCandidates = (name, resolver = mentionResolver) => typeof resolver === 'function' ? [...new Set([].concat(resolver(name) || []).filter(Boolean).map(String))] : [];
+const pickMention = (feeds, near) => {
+  if (feeds.length === 1) return feeds[0];
+  for (const tier of [].concat(near || [])) {
+    if (!tier || typeof tier.has !== 'function') continue;
+    const close = feeds.filter(f => tier.has(f));
+    if (close.length === 1) return close[0];
+    if (close.length > 1) return null;
+  }
+  return null;
+};
+const resolveBareMention = (text, nameStart, token, resolver = mentionResolver, near = null) => {
   const first = bareMentionName(token);
   if (!first || typeof resolver !== 'function') return null;
   const names = [first];
@@ -57,25 +69,43 @@ const resolveBareMention = (text, nameStart, token, resolver = mentionResolver) 
     if (name) names.push(name);
   }
   for (const name of names.reverse()) {
-    const feedId = resolver(name);
-    if (feedId) return { name, feedId };
+    const feeds = mentionCandidates(name, resolver);
+    if (!feeds.length) continue;
+    const feedId = pickMention(feeds, near);
+    return feedId ? { name, feedId } : { name, feeds };
   }
   return null;
 };
+const MENTION_MASK = '@oasis';
+const maskMentions = (value, mask = MENTION_MASK) => {
+  if (typeof value !== 'string' || value.indexOf('@') === -1) return value;
+  const src = value.replace(MD_MENTION_RE, mask).replace(RAW_MENTION_RE, mask);
+  let out = '';
+  let last = 0;
+  for (const m of src.matchAll(BARE_MENTION_RE)) {
+    const at = m.index + m[1].length;
+    if (at < last) continue;
+    const hit = resolveBareMention(src, at + 1, m[2]);
+    if (!hit) continue;
+    out += src.slice(last, at) + mask;
+    last = at + 1 + hit.name.length;
+  }
+  return out + src.slice(last);
+};
 const MSG_REF_RE = /%[A-Za-z0-9+/=]{44}\.sha256/g;
 const MD_LINK_RE = /!?\[([^\]\n]{1,160})\]\((https?:\/\/[^)\s]+|\/(?![\/\\])[^)\s]*)\)/g;
-const URL_RE = /\b(?:https?:\/\/|www\.)[^\s<>"'`]+/gi;
+const URL_RE = /\b(?:https?:\/\/|www\.|(?:localhost|127\.0\.0\.1):\d{2,5}\/)[^\s<>"'`]+/gi;
 const EMAIL_RE = /\b[A-Za-z0-9][A-Za-z0-9._%+-]{0,63}@(?:[A-Za-z0-9-]{1,63}\.)+[A-Za-z]{2,24}\b/g;
 const HASHTAG_RE = new RegExp(`#[${WORD_CHARS}]{1,32}(?![${WORD_CHARS}])`, 'g');
 const URL_TAIL_RE = /[.,;:!?»"')\]}>]+$/;
 const SELF_HOST_RE = /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:[/?#]|$)/i;
 const INTERNAL_PATHS = [
   'activity','agenda','ai','audios','author','backup','banking','blockexplorer','blogs','bookmarks','calendars','campaigns','changelog',
-  'chats','cipher','courts','cv','data','dev','docs','documents','emergencies','events','favorites','feed','fediverse','files','forum','games','graphos',
-  'hashtag','housing','images','industry','inbox','inhabitants','invites','jobs','larp','logistics','logs','mailing',
-  'maps','market','melody','mentions','modules','multiverse','opinions','pads','parliament','rooms','peers','pixelia','pm',
-  'podcasts','polls','popular','profile','projects','publish','reports','school','search','settings','shops','spread',
-  'stats','tags','tasks','thread','torrents','transfers','trending','tribes','tribe','videos','votes','votations','wallet','wiki'
+  'chats','cipher','courts','cv','data','dev','documents','emergencies','events','favorites','feed','fediverse','files','forum','games','graphos',
+  'hashtag','housing','images','industry','inbox','inhabitant','inhabitants','invites','jobs','larp','logistics','logs','mailing',
+  'maps','market','melody','mentions','modules','multiverse','opinions','pads','parliament','rooms','peers','phone','pixelia','pm',
+  'podcasts','polls','profile','projects','publish','reports','school','search','settings','shops',
+  'stats','tags','tasks','thread','torrents','transfers','trending','tribes','tribe','videos','votes','wallet','wiki'
 ];
 const INTERNAL_PATH_SET = new Set(INTERNAL_PATHS);
 const SSB_ID_RE = /^(?:%[A-Za-z0-9+/=]{20,}\.sha256|@[A-Za-z0-9+/=]{20,}\.ed25519|&[A-Za-z0-9+/=]{20,}\.sha256)$/;
@@ -108,12 +138,30 @@ const internalTargetOf = (url) => {
   return { href: `${parsed.pathname}${parsed.search}${parsed.hash}`, kind: segments[0].toLowerCase(), id };
 };
 
+const selfPath = (url) => {
+  try { const u = new URL(url); return `${u.pathname}${u.search}${u.hash}`; } catch (_) { return url; }
+};
+
 const shortInternalId = (id) => {
   const value = String(id || '');
   if (!value) return '';
   const sigil = /^[%@&]/.test(value) ? value[0] : '';
   const body = sigil ? value.slice(1) : value;
   return body.length > 8 ? `${sigil}${body.slice(0, 8)}…` : `${sigil}${body}`;
+};
+
+const placeTitle = (id) => {
+  const value = String(id || '');
+  if (value.startsWith('@')) { const name = nameCache.get(value); return name ? `@${name}` : ''; }
+  if (!value.startsWith('%')) return '';
+  try { return require('../models/typed_log').titleOf(value) || ''; } catch (_) { return ''; }
+};
+const internalLink = (href, kind, id) => {
+  const title = placeTitle(id);
+  return a({ href, class: 'internal-link' },
+    span({ class: 'internal-link-kind' }, String(kind).toUpperCase()),
+    title ? span({ class: 'internal-link-title' }, title) : id ? span({ class: 'internal-link-id' }, shortInternalId(id)) : null
+  );
 };
 
 const mentionLabel = (feedId, name) => {
@@ -146,30 +194,38 @@ function renderStyledText(value, opts = {}) {
   if (depth > MAX_DEPTH) return [text];
   const allMatches = [];
   const push = (m, extra) => allMatches.push({ index: m.index, length: m[0].length, ...extra });
-  for (const m of text.matchAll(ESCAPE_RE)) push(m, { type: 'escaped', body: m[1] });
-  for (const m of text.matchAll(WIKILINK_RE)) push(m, { type: 'wikilink', target: linkTarget(m[1]), label: (m[2] || linkTarget(m[1])).trim() });
-  for (const m of text.matchAll(CODE_BLOCK_RE)) push(m, { type: 'code-block', body: codeBlockBody(m[1]) });
-  for (const m of text.matchAll(RULE_RE)) push(m, { type: 'rule' });
-  for (const m of text.matchAll(HEADER_CLOSED_RE)) push(m, { type: 'header', level: headerLevel(m[1]), body: m[2] });
-  for (const m of text.matchAll(HEADER_SPACED_RE)) push(m, { type: 'header', level: headerLevel(m[1]), body: m[2] });
-  for (const m of text.matchAll(QUOTE_RE)) push(m, { type: 'quote', body: m[1] });
-  for (const m of text.matchAll(BULLET_RE)) push(m, { type: 'bullet', level: indentLevel(m[1]), body: m[2] });
-  for (const m of text.matchAll(NUMBER_RE)) push(m, { type: 'number', level: indentLevel(m[1]), marker: `${m[2]}${m[3]}`, body: m[4] });
-  for (const m of text.matchAll(BLOB_IMAGE_RE)) push(m, { type: 'blob-image', name: m[1], blob: m[2] });
-  for (const m of text.matchAll(BLOB_VIDEO_RE)) push(m, { type: 'blob-video', name: m[1], blob: m[2] });
-  for (const m of text.matchAll(BLOB_AUDIO_RE)) push(m, { type: 'blob-audio', name: m[1], blob: m[2] });
-  for (const m of text.matchAll(BLOB_PDF_RE)) push(m, { type: 'blob-pdf', name: m[1], blob: m[2] });
-  for (const m of text.matchAll(BLOB_TORRENT_RE)) push(m, { type: 'blob-file', name: m[1], blob: m[2] });
-  for (const m of text.matchAll(BLOB_FILE_RE)) push(m, { type: 'blob-file', name: m[1], blob: m[2] });
+  const styled = opts.linksOnly !== true;
+  if (styled) for (const m of text.matchAll(ESCAPE_RE)) push(m, { type: 'escaped', body: m[1] });
+  for (const m of text.matchAll(WIKILINK_RE)) {
+    const place = placeOf(m[1]);
+    push(m, place
+      ? { type: 'md-link', label: (m[2] || place).trim(), href: place }
+      : { type: 'wikilink', target: linkTarget(m[1]), label: (m[2] || linkTarget(m[1])).trim() });
+  }
+  if (styled) {
+    for (const m of text.matchAll(CODE_BLOCK_RE)) push(m, { type: 'code-block', body: codeBlockBody(m[1]) });
+    for (const m of text.matchAll(RULE_RE)) push(m, { type: 'rule' });
+    for (const m of text.matchAll(HEADER_CLOSED_RE)) push(m, { type: 'header', level: headerLevel(m[1]), body: m[2] });
+    for (const m of text.matchAll(HEADER_SPACED_RE)) push(m, { type: 'header', level: headerLevel(m[1]), body: m[2] });
+    for (const m of text.matchAll(QUOTE_RE)) push(m, { type: 'quote', body: m[1] });
+    for (const m of text.matchAll(BULLET_RE)) push(m, { type: 'bullet', level: indentLevel(m[1]), body: m[2], gap: ITEM_GAP_RE.test(m[0]) });
+    for (const m of text.matchAll(NUMBER_RE)) push(m, { type: 'number', level: indentLevel(m[1]), marker: `${m[2]}${m[3]}`, body: m[4], gap: ITEM_GAP_RE.test(m[0]) });
+    for (const m of text.matchAll(BLOB_IMAGE_RE)) push(m, { type: 'blob-image', name: m[1], blob: m[2] });
+    for (const m of text.matchAll(BLOB_VIDEO_RE)) push(m, { type: 'blob-video', name: m[1], blob: m[2] });
+    for (const m of text.matchAll(BLOB_AUDIO_RE)) push(m, { type: 'blob-audio', name: m[1], blob: m[2] });
+    for (const m of text.matchAll(BLOB_PDF_RE)) push(m, { type: 'blob-pdf', name: m[1], blob: m[2] });
+    for (const m of text.matchAll(BLOB_TORRENT_RE)) push(m, { type: 'blob-file', name: m[1], blob: m[2] });
+    for (const m of text.matchAll(BLOB_FILE_RE)) push(m, { type: 'blob-file', name: m[1], blob: m[2] });
+  }
   for (const m of text.matchAll(MD_MENTION_RE)) push(m, { type: 'md-mention', name: m[1], feedId: m[2] });
   for (const m of text.matchAll(RAW_MENTION_RE)) push(m, { type: 'raw-mention', feedId: m[1] });
   for (const m of text.matchAll(BARE_MENTION_RE)) {
     const name = bareMentionName(m[2]);
     if (!name) continue;
     const at = m.index + m[1].length;
-    const hit = opts.internalLinks !== false ? resolveBareMention(text, at + 1, m[2]) : null;
+    const hit = opts.internalLinks !== false ? resolveBareMention(text, at + 1, m[2], mentionResolver, opts.mentionScope) : null;
     allMatches.push(hit
-      ? { index: at, length: hit.name.length + 1, type: 'bare-mention', name: hit.name, feedId: hit.feedId }
+      ? { index: at, length: hit.name.length + 1, type: 'bare-mention', name: hit.name, feedId: hit.feedId, shared: !hit.feedId }
       : { index: at, length: name.length + 1, type: 'bare-mention', name });
   }
   for (const m of text.matchAll(INTERNAL_PATH_RE)) {
@@ -178,11 +234,13 @@ function renderStyledText(value, opts = {}) {
   }
   for (const m of text.matchAll(MSG_REF_RE)) push(m, { type: 'msg-ref', id: m[0] });
   for (const m of text.matchAll(MD_LINK_RE)) push(m, { type: 'md-link', label: m[1], href: m[2] });
-  for (const m of text.matchAll(BOLD_RE)) push(m, { type: 'bold', body: m[1] });
-  for (const m of text.matchAll(UNDERLINE_RE)) push(m, { type: 'underline', body: m[1] });
-  for (const m of text.matchAll(STRIKE_RE)) push(m, { type: 'strike', body: m[1] });
-  for (const m of text.matchAll(ITALIC_RE)) push(m, { type: 'italic', body: m[1] });
-  for (const m of text.matchAll(INLINE_CODE_RE)) push(m, { type: 'inline-code', body: m[1] });
+  if (styled) {
+    for (const m of text.matchAll(BOLD_RE)) push(m, { type: 'bold', body: m[1] });
+    for (const m of text.matchAll(UNDERLINE_RE)) push(m, { type: 'underline', body: m[1] });
+    for (const m of text.matchAll(STRIKE_RE)) push(m, { type: 'strike', body: m[1] });
+    for (const m of text.matchAll(ITALIC_RE)) push(m, { type: 'italic', body: m[1] });
+    for (const m of text.matchAll(INLINE_CODE_RE)) push(m, { type: 'inline-code', body: m[1] });
+  }
   for (const m of text.matchAll(URL_RE)) {
     const trimmed = m[0].replace(URL_TAIL_RE, '');
     if (trimmed) allMatches.push({ index: m.index, length: trimmed.length, type: 'url', text: trimmed });
@@ -203,14 +261,22 @@ function renderStyledText(value, opts = {}) {
   const internalOn = opts.internalLinks !== false;
   const plain = (value) => opts.plainUrlClass ? span({ class: opts.plainUrlClass }, value) : value;
   const inner = (body) => renderStyledText(body, { ...opts, depth: depth + 1 });
+  const publicTarget = (id) => (linksOn && id && typeof opts.publicLink === 'function' ? opts.publicLink(id) : null) || null;
+  const outside = (id, fallback) => {
+    const target = publicTarget(id);
+    if (target && target.href) return a({ href: target.href, class: 'styled-link' }, target.title || opts.internalMask || fallback);
+    return opts.internalMask !== undefined ? opts.internalMask : fallback;
+  };
   const result = [];
   let cursor = 0;
-  for (const m of filtered) {
+  const isItem = (x) => !!x && (x.type === 'bullet' || x.type === 'number');
+  for (let i = 0; i < filtered.length; i++) {
+    const m = filtered[i];
     if (cursor < m.index) result.push(text.slice(cursor, m.index));
     if (m.type === 'escaped') {
       result.push(m.body);
     } else if (m.type === 'msg-ref') {
-      result.push(internalOn ? a({ href: `/thread/${encodeURIComponent(m.id)}`, class: 'styled-link' }, m.id.slice(0, 10) + '...') : m.id);
+      result.push(internalOn ? a({ href: `/thread/${encodeURIComponent(m.id)}`, class: 'styled-link' }, placeTitle(m.id) || m.id.slice(0, 10) + '...') : outside(m.id, m.id));
     } else if (m.type === 'wikilink') {
       result.push(typeof opts.wikiLink === 'function'
         ? opts.wikiLink(m.target, slugify(m.target), m.label)
@@ -282,31 +348,34 @@ function renderStyledText(value, opts = {}) {
     } else if (m.type === 'raw-mention') {
       result.push(internalOn ? mentionLink('@' + m.feedId) : mentionLabel('@' + m.feedId));
     } else if (m.type === 'bare-mention') {
-      const feedId = internalOn ? (m.feedId || (mentionResolver ? mentionResolver(m.name) : null)) : null;
-      result.push(feedId ? mentionLink(feedId, m.name) : '@' + m.name);
+      result.push(internalOn && m.feedId
+        ? mentionLink(m.feedId, m.name)
+        : internalOn && m.shared
+          ? a({ href: `/inhabitants?search=${encodeURIComponent(m.name)}`, class: 'user-link mention-link' }, '@' + m.name)
+          : '@' + m.name);
     } else if (m.type === 'md-link') {
-      const external = /^https?:\/\//.test(m.href) && !SELF_HOST_RE.test(m.href);
-      result.push(external
-        ? (linksOn ? a({ href: m.href, class: 'styled-link', target: '_blank', rel: 'noopener noreferrer' }, ...inner(m.label)) : plain(m.label))
-        : (internalOn ? a({ href: m.href, class: 'styled-link' }, ...inner(m.label)) : m.label));
+      const absolute = /^https?:\/\//.test(m.href);
+      const local = absolute ? (SELF_HOST_RE.test(m.href) ? selfPath(m.href) : null) : m.href;
+      if (local === null) {
+        result.push(linksOn ? a({ href: m.href, class: 'styled-link', target: '_blank', rel: 'noopener noreferrer' }, ...inner(m.label)) : plain(m.label));
+      } else if (internalOn) {
+        result.push(a({ href: local, class: 'styled-link' }, ...inner(m.label)));
+      } else {
+        const place = internalPathOf(local);
+        const target = publicTarget(place && place.id);
+        result.push(target && target.href ? a({ href: target.href, class: 'styled-link' }, ...inner(m.label)) : m.label);
+      }
     } else if (m.type === 'internal-path') {
-      result.push(linksOn && internalOn
-        ? a({ href: m.href, class: 'internal-link' }, span({ class: 'internal-link-kind' }, m.kind.toUpperCase()), m.id ? span({ class: 'internal-link-id' }, shortInternalId(m.id)) : null)
-        : plain(m.text));
+      result.push(linksOn && internalOn ? internalLink(m.href, m.kind, m.id) : outside(m.id, plain(m.text)));
     } else if (m.type === 'url') {
       const schemeMatch = m.text.match(/^(https?):\/\//i);
-      const href = schemeMatch ? `${schemeMatch[1].toLowerCase()}://${m.text.slice(schemeMatch[0].length)}` : `https://${m.text}`;
+      const href = schemeMatch ? `${schemeMatch[1].toLowerCase()}://${m.text.slice(schemeMatch[0].length)}` : `${/^www\./i.test(m.text) ? 'https' : 'http'}://${m.text}`;
       const internalTarget = internalTargetOf(href);
       if (!linksOn) result.push(plain(m.text));
       else if (internalTarget) {
-        result.push(internalOn
-          ? a({ href: internalTarget.href, class: 'internal-link' },
-              span({ class: 'internal-link-kind' }, internalTarget.kind.toUpperCase()),
-              internalTarget.id ? span({ class: 'internal-link-id' }, shortInternalId(internalTarget.id)) : null
-            )
-          : plain(internalTarget.href));
+        result.push(internalOn ? internalLink(internalTarget.href, internalTarget.kind, internalTarget.id) : outside(internalTarget.id, plain(internalTarget.href)));
       }
-      else if (SELF_HOST_RE.test(href)) result.push(a({ href }, m.text));
+      else if (SELF_HOST_RE.test(href)) result.push(internalOn ? a({ href: selfPath(href) }, m.text) : outside(null, plain(m.text)));
       else result.push(a({ href, target: '_blank', rel: 'noopener noreferrer' }, m.text));
     } else if (m.type === 'email') {
       result.push(linksOn ? a({ href: `mailto:${m.text}` }, m.text) : plain(m.text));
@@ -315,6 +384,7 @@ function renderStyledText(value, opts = {}) {
       result.push(tagHref ? a({ href: tagHref, class: 'tag-link tag-inline', ...(opts.hashtagTarget ? { target: opts.hashtagTarget, rel: 'noopener noreferrer' } : {}) }, `#${m.tag}`) : `#${m.tag}`);
     }
     cursor = m.index + m.length;
+    if (isItem(m) && m.gap && cursor < text.length && !(isItem(filtered[i + 1]) && filtered[i + 1].index === cursor)) result.push('\n');
   }
   if (cursor < text.length) result.push(text.slice(cursor));
   return result;
@@ -344,6 +414,8 @@ function renderStyledHtml(text, opts = {}) {
 function plainText(text) {
   if (text === null || text === undefined) return '';
   return String(text)
+    .replace(MD_MENTION_RE, (m, name) => `@${name}`)
+    .replace(RAW_MENTION_RE, (m, id) => mentionLabel(`@${id}`))
     .replace(/```[\s\S]*?```/g, '')
     .replace(/^[ \t]*>[ \t]?/gm, '')
     .replace(/^[ \t]*---[ \t]*$/gm, '')
@@ -362,6 +434,20 @@ function plainText(text) {
     .replace(/!?\[([^\]\n]{1,160})\]\(([^)\s\n]{0,200})\)/g, (m, label, href) => href ? `${label} (${href})` : label)
     .replace(/\\([\\*_~`#>\-\[\]!])/g, '$1')
     .trim();
+}
+
+const WHOLE_TOKEN_RE = /!?\[[^\]\n]{0,160}\]\([^)\s]{1,700}\)|\[\[[^\]\n]{1,240}\]\]|@[A-Za-z0-9+/]{43}=\.ed25519|[%&][A-Za-z0-9+/]{43}=\.sha256|\bhttps?:\/\/[^\s<>"'`]+|\/[A-Za-z][A-Za-z0-9-]*\/[^\s<>"'`]+/g;
+const TOKEN_SLACK = 240;
+function excerptText(value, max = 320) {
+  const text = String(value == null ? '' : value).trim();
+  if (text.length <= max) return text;
+  let cut = max;
+  for (const m of text.matchAll(WHOLE_TOKEN_RE)) {
+    if (m.index >= max) break;
+    const end = m.index + m[0].length;
+    if (end > max) { cut = end - max <= TOKEN_SLACK ? end : m.index; break; }
+  }
+  return `${text.slice(0, cut).trimEnd()}…`;
 }
 
 function renderTextPreview(text, maxLength = 220) {
@@ -398,4 +484,4 @@ function richTextarea(attrs, ...children) {
   return [renderFormatBar(), textarea(attrs, ...children)];
 }
 
-module.exports = { resolveBareMention, BARE_MENTION_RE, HASHTAG_RE, renderStyledText, renderStyledHtml, renderTextPreview, plainText, escapeHtml, safeExternalHref, renderFormatBar, richTextarea, setMentionResolver, internalPathOf, INTERNAL_PATHS };
+module.exports = { resolveBareMention, maskMentions, excerptText, BARE_MENTION_RE, HASHTAG_RE, renderStyledText, renderStyledHtml, renderTextPreview, plainText, escapeHtml, safeExternalHref, renderFormatBar, richTextarea, setMentionResolver, internalPathOf, INTERNAL_PATHS };

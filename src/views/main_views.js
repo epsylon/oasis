@@ -10,7 +10,7 @@ const highlightJs = require("../server/node_modules/highlight.js/lib/core");
 highlightJs.registerLanguage("json", require("../server/node_modules/highlight.js/lib/languages/json"));
 const prettyMs = require("../server/node_modules/pretty-ms");
 const moment = require('../server/node_modules/moment');
-const { renderStyledText, renderStyledHtml, plainText, safeExternalHref, internalPathOf } = require('../backend/renderStyledText');
+const { renderStyledText, renderStyledHtml, plainText, safeExternalHref, internalPathOf, maskMentions, excerptText } = require('../backend/renderStyledText');
 const ssbClientGUI = require("../client/gui");
 const config = require("../server/ssb_config");
 const cooler = ssbClientGUI({ offline: config.offline });
@@ -520,7 +520,7 @@ exports.fmtDay = fmtDay;
 
 const clearnetShortId = (id) => String(id || '').replace(/^[%&@]/, '').replace(/[^A-Za-z0-9]/g, '').slice(0, 8).toLowerCase();
 const clearnetSlugFor = (title, id) => {
-  const base = foldAccents(title || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60).replace(/-+$/, '');
+  const base = foldAccents(maskMentions(String(title || ''))).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60).replace(/-+$/, '');
   const short = clearnetShortId(id);
   return base ? `${base}-${short}` : short;
 };
@@ -1037,8 +1037,8 @@ exports.FAV_KIND_TYPE = Object.entries(CONTENT_FAV_KIND).reduce((acc, [type, kin
 exports.CONTENT_SPREADABLE = CONTENT_SPREADABLE;
 exports.CONTENT_TORRENTABLE = CONTENT_TORRENTABLE;
 exports.contentDeleteAction = contentDeleteAction;
-exports.THEMES = [['Dark-SNH', 'Dark-SNH'], ['Clear-SNH', 'Clear-SNH'], ['Purple-SNH', 'Purple-SNH'], ['Matrix-SNH', 'Matrix-SNH'], ['OasisMobile', 'Oasis-Mobile']];
-exports.WIZARD_THEMES = exports.THEMES.filter(([value]) => value !== 'OasisMobile');
+exports.THEMES = [['Dark-SNH', 'Dark-SNH'], ['Clear-SNH', 'Clear-SNH'], ['Purple-SNH', 'Purple-SNH'], ['Matrix-SNH', 'Matrix-SNH'], ['OasisMobile', 'Oasis-Mobile'], ['OasisKIT', 'Oasis-KIT']];
+exports.WIZARD_THEMES = exports.THEMES.filter(([value]) => value !== 'OasisMobile' && value !== 'OasisKIT');
 
 const renderDocumentActions = (kind, id, leadingNodes = []) => {
   const base = id ? `/${kind}/${encodeURIComponent(id)}` : `/${kind}`;
@@ -4212,7 +4212,7 @@ const renderClearnetHubCard = (modulePath, it) => {
   const title = esc(it.title || i18n.cnUntitled);
   const bookmarkHref = it.url ? require('../backend/renderStyledText').safeExternalHref(it.url) : '';
   const raw = (it.url ? String(it.snippet || '').replace(String(it.url), '') : String(it.snippet || '')).replace(/!?\[[^\]]*\]\(\s*&[^)\s]*\s*\)/g, '').replace(/\n{3,}/g, '\n\n').trim();
-  const snippet = renderRichText(raw.slice(0, 300));
+  const snippet = renderRichText(excerptText(raw, 300));
   const kind = esc(it.kind || '');
   const mediaSrc = it.media && it.media.blobId ? cnBlob(it.media.blobId) : null;
   const player = mediaSrc
@@ -5054,49 +5054,7 @@ exports.privateView = async (messagesInput, filter, decrypted = null, notice = '
   }
 
   function clickableLinks(str) {
-    const lines = str.split('\n')
-    const parts = []
-    let quoteBuffer = []
-    const flushQuote = () => {
-      if (quoteBuffer.length) {
-        parts.push(`<div class="pm-quote">${quoteBuffer.join('<br>')}</div>`)
-        quoteBuffer = []
-      }
-    }
-    for (const line of lines) {
-      if (/^>\s?/.test(line)) {
-        quoteBuffer.push(line.replace(/^>\s?/, ''))
-      } else {
-        flushQuote()
-        parts.push(line)
-      }
-    }
-    flushQuote()
-    const mdLinks = []
-    const masked = parts.join('<br>')
-      .replace(/\[([^\]\n]{1,120})\]\((https?:\/\/[^)\s]+|\/(?![\/\\])[^)\s]*)\)/g, (match, label, href) => {
-        const idx = mdLinks.length
-        const safeHref = String(href).replace(/"/g, '%22')
-        const ext = /^https?:/.test(href) ? ' target="_blank" rel="noopener noreferrer"' : ''
-        mdLinks.push(`<a class="oasis-md-link" href="${safeHref}"${ext}>${label}</a>`)
-        return `\u0000MD${idx}\u0000`
-      })
-    return masked
-      .replace(/(@[a-zA-Z0-9/+._=-]+\.ed25519)/g, (match, id) => `<a class="user-link" href="/author/${encodeURIComponent(id)}">${escapeHtml(userLinkLabel(id))}</a>`)
-      .replace(/\/jobs\/([%A-Za-z0-9/+._=-]+\.sha256)/g, (match, id) => `<a class="job-link" href="${hrefFor.job(id)}">${match}</a>`)
-      .replace(/\/projects\/([%A-Za-z0-9/+._=-]+\.sha256)/g, (match, id) => `<a class="project-link" href="${hrefFor.project(id)}">${match}</a>`)
-      .replace(/\/market\/([%A-Za-z0-9/+._=-]+\.sha256)/g, (match, id) => `<a class="market-link" href="${hrefFor.market(id)}">${match}</a>`)
-      .replace(/\/calendars\/([%A-Za-z0-9/+._=-]+\.sha256)/g, (match, id) => `<a class="calendar-link" href="/calendars/${encodeURIComponent(id)}">${match}</a>`)
-      .replace(/\/ai\/ask\?[^\s<"]+/g, (match) => `<a class="ai-ask-link" href="${match}">${match}</a>`)
-      .replace(/\/tribe\/([%A-Za-z0-9/+._=-]+\.sha256)(\?section=[a-zA-Z]+)?/g, (match) => `<a class="tribe-link" href="${match}">${match}</a>`)
-      .replace(/\/larp\/([a-zA-Z]+)/g, (match) => `<a class="larp-link" href="${match}">${match}</a>`)
-      .replace(/(^|[\s(\[]|<br>)(\/[A-Za-z][A-Za-z0-9-]*\/[^\s<>"'`]+)/g, (match, lead, raw) => {
-        const target = internalPathOf(raw)
-        return target ? `${lead}${renderStyledHtml(target.token)}${raw.slice(target.token.length)}` : match
-      })
-      .replace(/(?<![A-Za-z0-9_])\/(profile|inbox|invites|peers|tribes|inhabitants|publish|activity|settings|modules|banking|larp|parliament|courts|melody|audios|videos|images|documents|bookmarks|torrents|files|forum|feed|fediverse|multiverse|events|tasks|votes|reports|market|jobs|projects|industry|shops|pixelia|opinions|trending|agenda|cv|favorites|stats|blockexplorer|wallet|chats|pads|maps|calendars|ai|games|search)(?![A-Za-z0-9_\/])/g, (match) => `<a class="oasis-path-link" href="${match}">${match}</a>`)
-      .replace(/(https?:\/\/[^\s<"]+)/g, (match) => `<a href="${match}" target="_blank" rel="noopener noreferrer">${match}</a>`)
-      .replace(/\u0000MD(\d+)\u0000/g, (m, i) => mdLinks[Number(i)] !== undefined ? mdLinks[Number(i)] : m)
+    return renderStyledHtml(String(str || '')).replace(/\n/g, '<br>')
   }
 
   const threads = {}

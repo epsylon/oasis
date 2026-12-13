@@ -1,6 +1,8 @@
 const { eq, ok, notOk } = require('../../helpers/assert');
 const { makeNetwork, makePeer } = require('../../helpers/setup');
 
+const nextYear = new Date(Date.now() + 365 * 86400000).toISOString().slice(0, 10);
+
 describe('activity: feed', (t) => {
   t('A creates a public tribe → A sees it in activity', async () => {
     const net = makeNetwork(); const A = makePeer(net); A.setActor();
@@ -177,7 +179,7 @@ describe('activity: unconfirmed transfer does not leak to third parties', (t) =>
   t('sender sees own unconfirmed transfer in activity', async () => {
     const net = makeNetwork(); const A = makePeer(net); const B = makePeer(net);
     A.setActor();
-    await A.use('transfers').createTransfer(B.keypair.id, 'Invoice - Shop order: Widget', '1.5', '2026-12-31', [], 'ECONOMIC');
+    await A.use('transfers').createTransfer(B.keypair.id, 'Invoice - Shop order: Widget', '1.5', nextYear, [], 'ECONOMIC');
     const feed = await A.use('activity').listFeed('all');
     ok(feed.find(a => a.type === 'transfer'), 'sender sees the unconfirmed transfer');
   });
@@ -185,7 +187,7 @@ describe('activity: unconfirmed transfer does not leak to third parties', (t) =>
   t('recipient sees the unconfirmed transfer in activity', async () => {
     const net = makeNetwork(); const A = makePeer(net); const B = makePeer(net);
     A.setActor();
-    await A.use('transfers').createTransfer(B.keypair.id, 'Invoice - Shop order: Widget', '1.5', '2026-12-31', [], 'ECONOMIC');
+    await A.use('transfers').createTransfer(B.keypair.id, 'Invoice - Shop order: Widget', '1.5', nextYear, [], 'ECONOMIC');
     B.setActor();
     const feed = await B.use('activity').listFeed('all');
     ok(feed.find(a => a.type === 'transfer'), 'recipient sees the unconfirmed transfer');
@@ -194,7 +196,7 @@ describe('activity: unconfirmed transfer does not leak to third parties', (t) =>
   t('third party does NOT see the unconfirmed transfer in activity (all)', async () => {
     const net = makeNetwork(); const A = makePeer(net); const B = makePeer(net); const C = makePeer(net);
     A.setActor();
-    await A.use('transfers').createTransfer(B.keypair.id, 'Invoice - Shop order: Widget', '1.5', '2026-12-31', [], 'ECONOMIC');
+    await A.use('transfers').createTransfer(B.keypair.id, 'Invoice - Shop order: Widget', '1.5', nextYear, [], 'ECONOMIC');
     C.setActor();
     const feed = await C.use('activity').listFeed('all');
     ok(!feed.find(a => a.type === 'transfer'), 'third party sees no unconfirmed transfer');
@@ -203,7 +205,7 @@ describe('activity: unconfirmed transfer does not leak to third parties', (t) =>
   t('third party does NOT see the unconfirmed transfer in the transfer filter tab', async () => {
     const net = makeNetwork(); const A = makePeer(net); const B = makePeer(net); const C = makePeer(net);
     A.setActor();
-    await A.use('transfers').createTransfer(B.keypair.id, 'Invoice - Shop order: Widget', '1.5', '2026-12-31', [], 'ECONOMIC');
+    await A.use('transfers').createTransfer(B.keypair.id, 'Invoice - Shop order: Widget', '1.5', nextYear, [], 'ECONOMIC');
     C.setActor();
     const feed = await C.use('activity').listFeed('transfer');
     ok(!feed.find(a => a.type === 'transfer'), 'third party sees no unconfirmed transfer in transfer tab');
@@ -212,7 +214,7 @@ describe('activity: unconfirmed transfer does not leak to third parties', (t) =>
   t('a self-transfer (CLOSED) stays visible to third parties', async () => {
     const net = makeNetwork(); const A = makePeer(net); const C = makePeer(net);
     A.setActor();
-    await A.use('transfers').createTransfer(A.keypair.id, 'self note', '2', '2026-12-31', [], 'ECONOMIC');
+    await A.use('transfers').createTransfer(A.keypair.id, 'self note', '2', nextYear, [], 'ECONOMIC');
     C.setActor();
     const feed = await C.use('activity').listFeed('all');
     ok(feed.find(a => a.type === 'transfer'), 'CLOSED self-transfer remains public');

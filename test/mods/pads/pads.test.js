@@ -1,10 +1,12 @@
 const { eq, ok } = require('../../helpers/assert');
 const { makeNetwork, makePeer } = require('../../helpers/setup');
 
+const nextYear = new Date(Date.now() + 365 * 86400000).toISOString().slice(0, 10);
+
 describe('pads: standalone create + list', (t) => {
   t('A creates pad', async () => {
     const net = makeNetwork(); const A = makePeer(net); A.setActor();
-    const r = await A.use('pads').createPad('Notes', 'OPEN', '2026-12-31', ['notes'], null);
+    const r = await A.use('pads').createPad('Notes', 'OPEN', nextYear, ['notes'], null);
     ok(r);
     const list = await A.use('pads').listAll({ filter: 'all', viewerId: A.keypair.id });
     ok(list.length >= 1);
@@ -14,7 +16,7 @@ describe('pads: standalone create + list', (t) => {
 
   t('A closes pad', async () => {
     const net = makeNetwork(); const A = makePeer(net); A.setActor();
-    const r = await A.use('pads').createPad('P', 'OPEN', '2026-12-31', [], null);
+    const r = await A.use('pads').createPad('P', 'OPEN', nextYear, [], null);
     await A.use('pads').closePadById(r.key);
     const p = await A.use('pads').getPadById(r.key);
     eq(p.status, 'CLOSED');
@@ -22,7 +24,7 @@ describe('pads: standalone create + list', (t) => {
 
   t('A deletes pad', async () => {
     const net = makeNetwork(); const A = makePeer(net); A.setActor();
-    const r = await A.use('pads').createPad('Tmp', 'OPEN', '2026-12-31', [], null);
+    const r = await A.use('pads').createPad('Tmp', 'OPEN', nextYear, [], null);
     await A.use('pads').deletePadById(r.key);
     const list = await A.use('pads').listAll({ filter: 'all', viewerId: A.keypair.id });
     const found = list.find(p => p.title === 'Tmp');
@@ -34,7 +36,7 @@ describe('pads: single-use invitation', (t) => {
   t('a guest who cannot read the pad yet can redeem a single-use code once', async () => {
     const net = makeNetwork(); const A = makePeer(net); const B = makePeer(net); const C = makePeer(net);
     A.setActor();
-    const r = await A.use('pads').createPad('Private', 'INVITE-ONLY', '2026-12-31', [], null);
+    const r = await A.use('pads').createPad('Private', 'INVITE-ONLY', nextYear, [], null);
     const code = await A.use('pads').generateInvite(r.key);
     B.setActor();
     ok(await B.use('pads').joinByInvite(code), 'B joins with the code');
@@ -50,7 +52,7 @@ describe('pads: open (multi-use) invitation', (t) => {
   t('open invitation is multi-use and only one at a time', async () => {
     const net = makeNetwork(); const A = makePeer(net); const B = makePeer(net); const C = makePeer(net);
     A.setActor();
-    const r = await A.use('pads').createPad('Shared', 'INVITE-ONLY', '2026-12-31', [], null);
+    const r = await A.use('pads').createPad('Shared', 'INVITE-ONLY', nextYear, [], null);
     const code = await A.use('pads').generateOpenInvite(r.key);
     ok(typeof code === 'string' && code.length > 0, 'open invite code generated');
     eq((await A.use('pads').getOpenInvite(r.key)).code, code, 'getOpenInvite returns the code');
@@ -66,7 +68,7 @@ describe('pads: open (multi-use) invitation', (t) => {
   t('author can remove the open invitation', async () => {
     const net = makeNetwork(); const A = makePeer(net); const B = makePeer(net);
     A.setActor();
-    const r = await A.use('pads').createPad('Shared2', 'INVITE-ONLY', '2026-12-31', [], null);
+    const r = await A.use('pads').createPad('Shared2', 'INVITE-ONLY', nextYear, [], null);
     const code = await A.use('pads').generateOpenInvite(r.key);
     await A.use('pads').removeOpenInvite(r.key);
     eq(await A.use('pads').getOpenInvite(r.key), null, 'open invite removed');
@@ -81,7 +83,7 @@ describe('pads: encrypted visibility + duplicate collapse', (t) => {
   t('non-member never sees a blank encrypted pad', async () => {
     const net = makeNetwork(); const A = makePeer(net); const B = makePeer(net);
     A.setActor();
-    await A.use('pads').createPad('Private Pad', 'INVITE-ONLY', '2026-12-31', [], null);
+    await A.use('pads').createPad('Private Pad', 'INVITE-ONLY', nextYear, [], null);
     B.setActor();
     const list = await B.use('pads').listAll({ filter: 'all', viewerId: B.keypair.id });
     ok(!list.some(p => p.undecryptable), 'no blank/undecryptable pad card shown to a non-member');
@@ -91,12 +93,12 @@ describe('pads: encrypted visibility + duplicate collapse', (t) => {
   t('duplicate pad roots are collapsed: original + freshest members', async () => {
     const net = makeNetwork(); const A = makePeer(net); const B = makePeer(net);
     A.setActor();
-    await A.use('pads').createPad('Board', 'OPEN', '2026-12-31', ['t'], null);
+    await A.use('pads').createPad('Board', 'OPEN', nextYear, ['t'], null);
     const before = (await A.use('pads').listAll({ filter: 'all', viewerId: A.keypair.id })).find(p => p.title === 'Board');
     ok(before, 'original pad exists');
     const ssbA = await A.cooler.open();
     await new Promise((res, rej) => ssbA.publish({
-      type: 'pad', title: 'Board', status: 'OPEN', deadline: '2026-12-31', tags: ['t'], encrypted: false,
+      type: 'pad', title: 'Board', status: 'OPEN', deadline: nextYear, tags: ['t'], encrypted: false,
       author: A.keypair.id, members: [A.keypair.id, B.keypair.id], invites: [],
       createdAt: before.createdAt, updatedAt: new Date(Date.now() + 5000).toISOString()
     }, e => e ? rej(e) : res()));
@@ -112,12 +114,12 @@ describe('pads: cross-author replaces does not hide entries (regression)', (t) =
   t('entries stay visible when the pad has a foreign-authored replaces version', async () => {
     const net = makeNetwork(); const A = makePeer(net); const B = makePeer(net);
     A.setActor();
-    const pad = await A.use('pads').createPad('Notes', 'OPEN', '2026-12-31', [], null);
+    const pad = await A.use('pads').createPad('Notes', 'OPEN', nextYear, [], null);
     await A.use('pads').addEntry(pad.key, 'first entry by A');
 
     const ssbB = await B.cooler.open();
     const v1 = await new Promise((res, rej) => ssbB.publish({
-      type: 'pad', title: 'Notes', status: 'OPEN', deadline: '2026-12-31', tags: [],
+      type: 'pad', title: 'Notes', status: 'OPEN', deadline: nextYear, tags: [],
       members: [A.keypair.id, B.keypair.id], invites: [], author: A.keypair.id,
       encrypted: false, replaces: pad.key, createdAt: new Date().toISOString()
     }, (e, r) => e ? rej(e) : res(r)));
@@ -149,7 +151,7 @@ describe('pads: the signed author is the author', (t) => {
   t('an entry claiming somebody else as author shows who really wrote it', async () => {
     const net = makeNetwork(); const A = makePeer(net); const B = makePeer(net);
     A.setActor();
-    const pad = await A.use('pads').createPad('Board', 'OPEN', '2026-12-31', [], null);
+    const pad = await A.use('pads').createPad('Board', 'OPEN', nextYear, [], null);
     B.setActor();
     await publishAs(B, { type: 'padEntry', padId: pad.key, text: 'impostor', author: A.keypair.id, createdAt: new Date().toISOString() });
     A.setActor();
@@ -161,7 +163,7 @@ describe('pads: the signed author is the author', (t) => {
   t('a pad claiming somebody else as author cannot be edited, closed or deleted by them', async () => {
     const net = makeNetwork(); const A = makePeer(net); const B = makePeer(net);
     B.setActor();
-    const fake = await publishAs(B, { type: 'pad', title: 'Fake', status: 'OPEN', deadline: '2026-12-31', tags: [], encrypted: false, author: A.keypair.id, members: [B.keypair.id], invites: [], createdAt: new Date().toISOString() });
+    const fake = await publishAs(B, { type: 'pad', title: 'Fake', status: 'OPEN', deadline: nextYear, tags: [], encrypted: false, author: A.keypair.id, members: [B.keypair.id], invites: [], createdAt: new Date().toISOString() });
     A.setActor();
     eq((await A.use('pads').getPadById(fake.key)).author, B.keypair.id);
     for (const attempt of [() => A.use('pads').updatePadById(fake.key, { title: 'Taken' }), () => A.use('pads').closePadById(fake.key), () => A.use('pads').deletePadById(fake.key)]) {
@@ -177,7 +179,7 @@ describe('pads: keys reach members and nobody else', (t) => {
   t('a member added by the author receives the key on the next listing', async () => {
     const net = makeNetwork(); const A = makePeer(net); const B = makePeer(net);
     A.setActor();
-    const pad = await A.use('pads').createPad('Inner', 'INVITE-ONLY', '2026-12-31', [], null);
+    const pad = await A.use('pads').createPad('Inner', 'INVITE-ONLY', nextYear, [], null);
     await A.use('pads').addMemberToPad(pad.key, B.keypair.id);
     await A.use('pads').listAll({ filter: 'all', viewerId: A.keypair.id });
     ok(net.log.some(m => m.value.author === A.keypair.id && m.value.content.type === 'tribe-keys' && m.value.content.memberKeys && m.value.content.memberKeys[B.keypair.id]), 'the key is boxed for the member');
@@ -189,7 +191,7 @@ describe('pads: keys reach members and nobody else', (t) => {
   t('a stranger who copies the visible invitation token gets neither a seat nor the key', async () => {
     const net = makeNetwork(); const A = makePeer(net); const C = makePeer(net);
     A.setActor();
-    const pad = await A.use('pads').createPad('Locked', 'INVITE-ONLY', '2026-12-31', [], null);
+    const pad = await A.use('pads').createPad('Locked', 'INVITE-ONLY', nextYear, [], null);
     await A.use('pads').generateInvite(pad.key);
     const token = visibleTokenOf(net);
     ok(token, 'the token is readable by anybody');
@@ -210,7 +212,7 @@ describe('pads: changing the key when someone leaves', (t) => {
     const pause = () => new Promise(r => setTimeout(r, 5));
     const keysOf = (P) => require('../../../src/models/crypto_model')(P.configDir).scope('pads');
     A.setActor();
-    const r = await A.use('pads').createPad('Rotating', 'INVITE-ONLY', '2030-12-31', [], null);
+    const r = await A.use('pads').createPad('Rotating', 'INVITE-ONLY', '2050-12-31', [], null);
     const codeB = await A.use('pads').generateInvite(r.key);
     const codeC = await A.use('pads').generateInvite(r.key);
     B.setActor(); await B.use('pads').joinByInvite(codeB);
@@ -235,7 +237,7 @@ describe('pads: versions republished by other inhabitants', (t) => {
   t('fold into the one pad of its author, with its latest content', async () => {
     const net = makeNetwork(); const A = makePeer(net); const B = makePeer(net); const C = makePeer(net);
     A.setActor();
-    const r = await A.use('pads').createPad('Notebook', 'OPEN', '2026-12-31', [], null);
+    const r = await A.use('pads').createPad('Notebook', 'OPEN', nextYear, [], null);
     const original = net.log.find(m => m.key === r.key).value.content;
     const publishCopy = async (P, extra) => {
       const ssb = await P.cooler.open();
@@ -257,7 +259,7 @@ describe('pads: versions republished by other inhabitants', (t) => {
   t('cannot change the content of the pad', async () => {
     const net = makeNetwork(); const A = makePeer(net); const B = makePeer(net);
     A.setActor();
-    const r = await A.use('pads').createPad('Notebook', 'OPEN', '2026-12-31', [], null);
+    const r = await A.use('pads').createPad('Notebook', 'OPEN', nextYear, [], null);
     const original = net.log.find(m => m.key === r.key).value.content;
     const ssbB = await B.cooler.open();
     await new Promise((res, rej) => ssbB.publish({ ...original, title: 'Taken', members: [B.keypair.id], replaces: r.key }, (e, m) => e ? rej(e) : res(m)));

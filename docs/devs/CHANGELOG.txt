@@ -1,3 +1,10 @@
+2026-12-13 · OASIS 1.4.4
+- Oasis-KIT theme, for the SNH kit.
+- Forums: each topic with its replies in order, showing who answers whom.
+- Mentions by name work in every module, also when a name is shared.
+- Links to places inside Oasis show their name and work in every module.
+- Security improvements.
+
 2026-11-20 · OASIS 1.4.3
 - QR codes in every module: one scan opens, joins, follows or signs, with no extra step.
 - Clearnet: its content has been restructured.

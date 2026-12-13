@@ -793,7 +793,7 @@ const renderMaterial = (material, course, isTeacher) => {
   }
   return div({ class: "school-material" },
     body,
-    material.caption ? p({ class: "school-material-caption" }, material.caption) : null,
+    material.caption ? p({ class: "school-material-caption" }, ...renderStyledText(String(material.caption))) : null,
     isTeacher
       ? form({ method: "POST", action: `/school/lesson/media/delete/${encodeURIComponent(course.id)}/${encodeURIComponent(material.lessonId)}/${encodeURIComponent(material.id)}` },
           button({ type: "submit", class: "tribe-action-btn danger-btn" }, "DELETE")

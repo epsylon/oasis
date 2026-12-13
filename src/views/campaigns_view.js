@@ -154,7 +154,7 @@ const renderSignatures = (cp) =>
     cp.signatureCount
       ? div({ class: "campaign-signature-list" }, ...cp.signatures.slice().reverse().map(s => div({ class: "campaign-signature" },
           div({ class: "campaign-signature-head" }, userLink(s.author), span({ class: "date-link" }, fmt(s.createdAt))),
-          s.text ? p({ class: "campaign-signature-text" }, s.text) : null
+          s.text ? p({ class: "campaign-signature-text" }, ...renderStyledText(String(s.text))) : null
         )))
       : p(i18n.campaignNoSignatures)
   );

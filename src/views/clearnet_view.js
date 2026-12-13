@@ -1,5 +1,5 @@
 const { a, br, div, input, option, select, span, strong, form, button, label } = require("../server/node_modules/hyperaxe");
-const { renderStyledHtml, safeExternalHref } = require('../backend/renderStyledText');
+const { renderStyledHtml, safeExternalHref, maskMentions, renderTextPreview } = require('../backend/renderStyledText');
 const sharedState = require('../configs/shared-state');
 const cnPkg = (() => { try { return require('../server/package.json'); } catch (_) { return {}; } })();
 const mv = () => require('./main_views');
@@ -43,7 +43,7 @@ const renderContentStats = (stats, i18nObj = {}) => {
   );
 };
 
-const escapeHtml = (s) => String(s || '')
+const escapeHtml = (s) => maskMentions(String(s || ''))
   .replace(/&/g, '&amp;')
   .replace(/</g, '&lt;')
   .replace(/>/g, '&gt;')
@@ -84,10 +84,16 @@ const hasLocalBlob = (blobId, dir = null) => {
   return present;
 };
 
-const renderRichText = (s, { links = true, wikiLinks = null } = {}) => renderStyledHtml(s, {
+const INTERNAL_MASK = '⛱️ Oasis';
+let publicTargets = new Map();
+const setPublicTargets = (targets) => { publicTargets = targets instanceof Map ? targets : new Map(); };
+
+const renderRichText = (s, { links = true, wikiLinks = null } = {}) => renderStyledHtml(maskMentions(s), {
   blobPrefix: '/c/blob/',
   blobAvailable: hasLocalBlob,
   internalLinks: false,
+  internalMask: INTERNAL_MASK,
+  publicLink: (id) => publicTargets.get(id) || null,
   links,
   plainUrlClass: 'cn-url',
   hashtagHref: links ? (tag) => `/c?q=%23${encodeURIComponent(tag)}` : null,
@@ -261,6 +267,13 @@ const renderDoubleEncryptionChip = (i18nObj = {}) => {
 
 const { INTERNAL_PATHS: INTERNAL_OASIS_PATHS } = require('../backend/renderStyledText');
 
+const OWN_URL_TEXT_RE = /\bhttps?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?[^\s<>"'`]*/gi;
+const INTERNAL_PATH_TEXT_RE = new RegExp(`(^|[\\s(\\[])\\/(?:${INTERNAL_OASIS_PATHS.join('|')})(?:[/?#][^\\s<>"'\`]*)?(?=$|[\\s)\\].,;:!?])`, 'gi');
+const cnSummary = (s, max = 300) => renderTextPreview(maskMentions(String(s || '')), max)
+  .replace(OWN_URL_TEXT_RE, INTERNAL_MASK)
+  .replace(/%[A-Za-z0-9+/]{43}=\.sha256/g, INTERNAL_MASK)
+  .replace(INTERNAL_PATH_TEXT_RE, (m, lead) => `${lead}${INTERNAL_MASK}`);
+
 const stripInternalAnchors = (html) => {
   if (typeof html !== 'string' || !html) return html;
   const list = INTERNAL_OASIS_PATHS.join('|');
@@ -380,6 +393,12 @@ const THEME_PALETTES = {
     border: '#333', accent: '#FFDD44',
     font: "system-ui,-apple-system,sans-serif"
   },
+  'OasisKIT': {
+    bg: '#0b0b0b', bgElev: '#151515', bgSub: '#1c1c1c',
+    fg: '#e8e2d4', fgSoft: '#cfc7b6', fgDim: '#a59c8a',
+    border: '#2a2a2a', accent: '#ffa500',
+    font: "system-ui,-apple-system,sans-serif"
+  },
   'Clear-SNH': {
     bg: '#F9F9F9', bgElev: '#FFFFFF', bgSub: '#F0F0F0',
     fg: '#2C2C2C', fgSoft: '#555555', fgDim: '#888888',
@@ -465,7 +484,7 @@ const CN_FAVICON = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://
 const renderClearnetPage = ({ title, ogTitle, ogDescription = '', ogImage = null, ogType = 'website', canonical = '', extraCss = '', body, headerExtra = null, hubFeedId = null, feed = '' }) => {
   const safeTitle = escapeHtml(title || 'Oasis');
   const safeOgTitle = escapeHtml(ogTitle || title || 'Oasis');
-  const safeOgDesc = escapeHtml(ogDescription || '');
+  const safeOgDesc = escapeHtml(cnSummary(ogDescription));
   const canonicalUrl = cnCanonical(canonical);
   const ogImageUrl = ogImage ? escapeHtml(cnAbsolute(ogImage)) : '';
   const palette = getCurrentPalette();
@@ -789,5 +808,7 @@ module.exports = {
   renderClearnetPdfFrame,
   hasLocalBlob,
   onMissingBlob,
+  setPublicTargets,
+  cnSummary,
   CLEARNET_PDF_CSS
 };

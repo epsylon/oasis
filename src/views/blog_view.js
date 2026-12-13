@@ -6,7 +6,7 @@ const { renderCommentsSection: renderSharedCommentsSection } = require("./commen
 const { clearnetItemHref, template, i18n, renderOpinionsVoting, renderEngagement, renderCardTop, contentDeleteAction, renderSubscriptionBox, renderModuleStats, moduleIsEmpty, paged, renderDetailShare, renderScheduledChip, renderEditedChip, hasRelation, renderLayoutSwitch, renderLayoutItems, layoutExcerpt, renderSearchButton, renderJoinQr } = require("./main_views");
 const { renderClearnetSelector, renderClearnetSwitch, renderScopeChip } = require("./clearnet_view");
 const { config } = require("../server/SSB_server.js");
-const { renderStyledHtml } = require("../backend/renderStyledText");
+const { renderStyledHtml, excerptText } = require("../backend/renderStyledText");
 const { sanitizeHtml } = require("../backend/sanitizeHtml");
 
 const userId = config.keys.id;
@@ -31,10 +31,7 @@ const renderBlogTags = (tags) => {
     : null;
 };
 
-const excerpt = (text, max = 420) => {
-  const s = safeText(text);
-  return s.length > max ? s.slice(0, max).replace(/\s+$/, "") + "…" : s;
-};
+const excerpt = (text, max = 420) => excerptText(safeText(text), max);
 
 const renderFilterBar = (filter, q, showSearch = true, total = null, censusList = null) => {
   const emptyMod = total !== null && moduleIsEmpty({ length: Number(total) || 0 }, filter, "ALL", q);

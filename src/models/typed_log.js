@@ -41,14 +41,29 @@ const cacheFor = (ssb) => {
   return c;
 };
 
+const titles = new Map();
+const TITLE_FIELDS = ['title', 'subject', 'question', 'concept', 'name'];
+const NO_TITLE_TYPES = new Set(['about', 'contact', 'vote', 'pub', 'tombstone']);
+const noteTitle = (m) => {
+  const c = m && m.value && m.value.content;
+  if (!c || typeof c !== 'object' || NO_TITLE_TYPES.has(c.type) || c.encryptedPayload || c.encrypted === true || c.tribeId || c.recps) return;
+  for (const field of TITLE_FIELDS) {
+    const v = c[field];
+    if (typeof v === 'string' && v.trim()) { titles.set(m.key, v.trim().slice(0, 80)); return; }
+  }
+};
+const titleOf = (key) => titles.get(String(key || '')) || null;
+
 const insert = (entry, msgs) => {
   for (let i = msgs.length - 1; i >= 0; i--) {
     const m = msgs[i];
-    if (m && m.key && !entry.byKey.has(m.key)) entry.byKey.set(m.key, m);
+    if (m && m.key && !entry.byKey.has(m.key)) { entry.byKey.set(m.key, m); noteTitle(m); }
   }
 };
 
 const UNCAPPED_TYPES = new Set(['tombstone']);
+const SERVICE_TYPES = new Set(['pubAvailability', 'pubBalance', 'karmaScore', 'oasisVersion', 'ubiAllocation']);
+const isCapped = (type, limit, size) => !!(limit && size >= limit) && !SERVICE_TYPES.has(type);
 const syncType = async (ssb, cache, type, requestedLimit) => {
   const limit = UNCAPPED_TYPES.has(type) ? 0 : requestedLimit;
   let entry = cache.types.get(type);
@@ -56,7 +71,7 @@ const syncType = async (ssb, cache, type, requestedLimit) => {
     entry = { byKey: new Map(), warming: null, warm: false };
     cache.types.set(type, entry);
     entry.warming = collectStream(ssb.messagesByType(limit ? { type, reverse: true, limit } : { type, reverse: true }))
-      .then((msgs) => { insert(entry, msgs); entry.warm = true; entry.capped = !!(limit && msgs.length >= limit); })
+      .then((msgs) => { insert(entry, msgs); entry.warm = true; entry.capped = isCapped(type, limit, msgs.length); })
       .catch(() => { cache.types.delete(type); });
     await entry.warming;
     return entry;
@@ -68,7 +83,7 @@ const syncType = async (ssb, cache, type, requestedLimit) => {
   if (fresh.length === tail.length && tail.length === TAIL_PROBE) {
     const all = await collectStream(ssb.messagesByType(limit ? { type, reverse: true, limit } : { type, reverse: true }));
     insert(entry, all);
-    entry.capped = !!(limit && all.length >= limit);
+    entry.capped = isCapped(type, limit, all.length);
   } else {
     insert(entry, fresh);
   }
@@ -137,9 +152,10 @@ const logTailOf = async (ssb, n) => {
 
 const readTyped = async (ssbClient, types, opts = {}) => {
   const limit = opts.limit;
+  const flag = opts.quiet === true ? () => {} : noteCapped;
   if (typeof ssbClient.messagesByType !== 'function') {
     const all = await collectStream(ssbClient.createLogStream(limit ? { limit } : {}));
-    noteCapped(limit, all.length);
+    flag(limit, all.length);
     return all;
   }
   const cache = cacheFor(ssbClient);
@@ -165,7 +181,7 @@ const readTyped = async (ssbClient, types, opts = {}) => {
   if (allWarm && (!withPrivate || !wanted.size || upToDate(cache.private))) {
     const hit = cache.results.get(resultKey);
     if (hit && hit.tip === tipKey) {
-      if (hit.capped) noteCapped(limit, limit);
+      if (hit.capped) flag(limit, limit);
       return hit.list.slice();
     }
   }
@@ -179,16 +195,16 @@ const readTyped = async (ssbClient, types, opts = {}) => {
     const t = m.value.content && m.value.content.type;
     if (typeof t === 'string' && wanted.has(t)) {
       const entry = cache.types.get(t);
-      if (entry && entry.warm && !entry.byKey.has(m.key)) entry.byKey.set(m.key, m);
+      if (entry && entry.warm && !entry.byKey.has(m.key)) { entry.byKey.set(m.key, m); noteTitle(m); }
     }
-    if (windowEntry && windowEntry.warm && !windowEntry.byKey.has(m.key)) windowEntry.byKey.set(m.key, m);
+    if (windowEntry && windowEntry.warm && !windowEntry.byKey.has(m.key)) { windowEntry.byKey.set(m.key, m); noteTitle(m); }
   }
 
   const union = new Map();
   let capped = false;
   for (const entry of entries) {
     if (!entry) continue;
-    if (entry.capped) { capped = true; noteCapped(limit, limit); }
+    if (entry.capped) { capped = true; flag(limit, limit); }
     for (const [k, m] of entry.byKey) if (!union.has(k)) union.set(k, m);
   }
   if (windowEntry) {
@@ -282,4 +298,4 @@ const memoIndex = (name, messages, build) => {
   return idx;
 };
 
-module.exports = { readTyped, collectStream, readContentWindow, CONTENT_TYPES, discoverContentTypes, requestScope, memoIndex, logTip, authorActivity };
+module.exports = { readTyped, collectStream, readContentWindow, CONTENT_TYPES, discoverContentTypes, requestScope, memoIndex, logTip, authorActivity, titleOf };

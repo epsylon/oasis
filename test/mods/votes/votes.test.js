@@ -1,10 +1,12 @@
 const { eq, ok, throwsAsync } = require('../../helpers/assert');
 const { makeNetwork, makePeer } = require('../../helpers/setup');
 
+const nextYear = new Date(Date.now() + 365 * 86400000).toISOString().slice(0, 10);
+
 describe('votes: create + cast + list', (t) => {
   t('A proposes a vote', async () => {
     const net = makeNetwork(); const A = makePeer(net); A.setActor();
-    const r = await A.use('votes').createVote('Should we?', '2026-12-31', ['YES', 'NO'], ['gov']);
+    const r = await A.use('votes').createVote('Should we?', nextYear, ['YES', 'NO'], ['gov']);
     ok(r);
     const list = await A.use('votes').listAll('all');
     ok(list.length >= 1);
@@ -14,7 +16,7 @@ describe('votes: create + cast + list', (t) => {
 
   t('A cannot vote on own proposal', async () => {
     const net = makeNetwork(); const A = makePeer(net); A.setActor();
-    const r = await A.use('votes').createVote('Q?', '2026-12-31', ['YES', 'NO']);
+    const r = await A.use('votes').createVote('Q?', nextYear, ['YES', 'NO']);
     let rejected = false;
     try { await A.use('votes').voteOnVote(r.key, 'YES'); } catch (e) { rejected = true; }
     ok(rejected, 'creator self-vote is rejected');
@@ -24,7 +26,7 @@ describe('votes: create + cast + list', (t) => {
 
   t('a deleted or unknown vote is not found, and no declared counts are shown for it', async () => {
     const net = makeNetwork(); const A = makePeer(net); const S = makePeer(net); A.setActor();
-    const r = await A.use('votes').createVote('Gone?', '2026-12-31', ['YES', 'NO']);
+    const r = await A.use('votes').createVote('Gone?', nextYear, ['YES', 'NO']);
     await A.use('votes').deleteVoteById(r.key);
     let missing = false;
     try { await A.use('votes').getVoteById(r.key); } catch (_) { missing = true; }
@@ -38,14 +40,14 @@ describe('votes: create + cast + list', (t) => {
 
   t('A casts opinion on vote', async () => {
     const net = makeNetwork(); const A = makePeer(net); A.setActor();
-    const r = await A.use('votes').createVote('Q?', '2026-12-31', ['YES', 'NO']);
+    const r = await A.use('votes').createVote('Q?', nextYear, ['YES', 'NO']);
     await A.use('votes').createOpinion(r.key, 'interesting');
   });
 
   t('B can vote on A proposal', async () => {
     const net = makeNetwork(); const A = makePeer(net); const B = makePeer(net);
     A.setActor();
-    const r = await A.use('votes').createVote('Q?', '2026-12-31', ['YES', 'NO']);
+    const r = await A.use('votes').createVote('Q?', nextYear, ['YES', 'NO']);
     B.setActor();
     await B.use('votes').voteOnVote(r.key, 'NO');
     const v = await B.use('votes').getVoteById(r.key);
@@ -56,7 +58,7 @@ describe('votes: create + cast + list', (t) => {
 describe('votes: results cannot be tampered with', (t) => {
   t('the author can withdraw a vote nobody has used yet', async () => {
     const net = makeNetwork(); const A = makePeer(net); A.setActor();
-    const r = await A.use('votes').createVote('Empty?', '2030-12-31', ['YES', 'NO']);
+    const r = await A.use('votes').createVote('Empty?', '2050-12-31', ['YES', 'NO']);
     await A.use('votes').deleteVoteById(r.key);
     ok(!(await A.use('votes').listAll('all')).some(v => v.id === r.key), 'gone');
   });
@@ -64,7 +66,7 @@ describe('votes: results cannot be tampered with', (t) => {
   t('once someone has voted, the author can neither edit nor delete it', async () => {
     const net = makeNetwork(); const A = makePeer(net); const B = makePeer(net);
     A.setActor();
-    const r = await A.use('votes').createVote('Locked?', '2030-12-31', ['YES', 'NO']);
+    const r = await A.use('votes').createVote('Locked?', '2050-12-31', ['YES', 'NO']);
     B.setActor();
     await B.use('votes').voteOnVote(r.key, 'YES');
     A.setActor();
@@ -75,7 +77,7 @@ describe('votes: results cannot be tampered with', (t) => {
 
   t('a Parliament or Courts vote can never be removed by whoever opened it', async () => {
     const net = makeNetwork(); const A = makePeer(net); A.setActor();
-    const r = await A.use('votes').createVote('Law?', '2030-12-31', ['YES', 'NO', 'ABSTENTION'], ['gov:term1', 'govMethod:DEMOCRACY', 'proposal']);
+    const r = await A.use('votes').createVote('Law?', '2050-12-31', ['YES', 'NO', 'ABSTENTION'], ['gov:term1', 'govMethod:DEMOCRACY', 'proposal']);
     await throwsAsync(() => A.use('votes').deleteVoteById(r.key), 'Vote locked');
   });
 });

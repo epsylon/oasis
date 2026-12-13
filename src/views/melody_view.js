@@ -2,6 +2,7 @@
 
 const { div, h2, p, section, audio, source, span, a, form, input, button, br, textarea, label, img } = require("../server/node_modules/hyperaxe");
 const { template, i18n, userLink, renderCardTop, renderEngagement, paged, clearnetItemHref } = require("./main_views");
+const { renderStyledText } = require("../backend/renderStyledText");
 const { renderScopeChip } = require("./clearnet_view");
 const moment = require("../server/node_modules/moment");
 
@@ -156,7 +157,7 @@ const renderBcsList = (bcsAudios) => {
               button({ type: "submit", class: "filter-btn" }, i18n.audioTranscodeButton || "TRANSCODE")
             )
           ),
-      item.description ? p({ class: "melody-bcs-desc" }, item.description) : null,
+      item.description ? p({ class: "melody-bcs-desc" }, ...renderStyledText(String(item.description))) : null,
       null
     ))
   );

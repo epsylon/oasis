@@ -1,6 +1,8 @@
 const { eq, ok, notOk, throwsAsync } = require('../../helpers/assert');
 const { makeNetwork, makePeer } = require('../../helpers/setup');
 
+const nextYear = new Date(Date.now() + 365 * 86400000).toISOString().slice(0, 10);
+
 const inDays = (n) => {
   const d = new Date();
   d.setDate(d.getDate() + n);
@@ -42,7 +44,7 @@ describe('projects: get + edit + status + delete', (t) => {
   t('getProjectById returns the created project', async () => {
     const net = makeNetwork(); const A = makePeer(net); A.setActor();
     const r = await A.use('projects').createProject({
-      title: 'Detail', description: 'body', goal: '500', deadline: '2027-01-01', tags: [], status: 'ACTIVE'
+      title: 'Detail', description: 'body', goal: '500', deadline: nextYear, tags: [], status: 'ACTIVE'
     });
     const p = await A.use('projects').getProjectById(r.key);
     eq(p.title, 'Detail');
@@ -55,7 +57,7 @@ describe('projects: get + edit + status + delete', (t) => {
   t('author edits title and description', async () => {
     const net = makeNetwork(); const A = makePeer(net); A.setActor();
     const r = await A.use('projects').createProject({
-      title: 'Old', description: 'x', goal: '100', deadline: '2027-01-01', tags: [], status: 'ACTIVE'
+      title: 'Old', description: 'x', goal: '100', deadline: nextYear, tags: [], status: 'ACTIVE'
     });
     await A.use('projects').updateProject(r.key, { title: 'New', description: 'y' });
     const p = await A.use('projects').getProjectById(r.key);
@@ -66,7 +68,7 @@ describe('projects: get + edit + status + delete', (t) => {
   t('status transition to PAUSED and filter', async () => {
     const net = makeNetwork(); const A = makePeer(net); A.setActor();
     const r = await A.use('projects').createProject({
-      title: 'Pausable', description: '', goal: '100', deadline: '2027-01-01', tags: [], status: 'ACTIVE'
+      title: 'Pausable', description: '', goal: '100', deadline: nextYear, tags: [], status: 'ACTIVE'
     });
     await A.use('projects').updateProjectStatus(r.key, 'PAUSED');
     const p = await A.use('projects').getProjectById(r.key);
@@ -80,7 +82,7 @@ describe('projects: get + edit + status + delete', (t) => {
   t('progress 100 marks project COMPLETED', async () => {
     const net = makeNetwork(); const A = makePeer(net); A.setActor();
     const r = await A.use('projects').createProject({
-      title: 'Finisher', description: '', goal: '100', deadline: '2027-01-01', tags: [], status: 'ACTIVE'
+      title: 'Finisher', description: '', goal: '100', deadline: nextYear, tags: [], status: 'ACTIVE'
     });
     await A.use('projects').updateProjectProgress(r.key, 100);
     const p = await A.use('projects').getProjectById(r.key);
@@ -91,7 +93,7 @@ describe('projects: get + edit + status + delete', (t) => {
   t('author deletes project (tombstoned, gone from list)', async () => {
     const net = makeNetwork(); const A = makePeer(net); A.setActor();
     const r = await A.use('projects').createProject({
-      title: 'Doomed', description: '', goal: '100', deadline: '2027-01-01', tags: [], status: 'ACTIVE'
+      title: 'Doomed', description: '', goal: '100', deadline: nextYear, tags: [], status: 'ACTIVE'
     });
     await A.use('projects').deleteProject(r.key);
     const list = await A.use('projects').listProjects('ALL');
@@ -104,7 +106,7 @@ describe('projects: milestones + bounties + pledges', (t) => {
   t('add milestone then complete it raises progress', async () => {
     const net = makeNetwork(); const A = makePeer(net); A.setActor();
     const r = await A.use('projects').createProject({
-      title: 'MS', description: '', goal: '0', deadline: '2027-01-01', tags: [], status: 'ACTIVE'
+      title: 'MS', description: '', goal: '0', deadline: nextYear, tags: [], status: 'ACTIVE'
     });
     await A.use('projects').addMilestone(r.key, { title: 'Phase 1', targetPercent: 40 });
     let p = await A.use('projects').getProjectById(r.key);
@@ -119,7 +121,7 @@ describe('projects: milestones + bounties + pledges', (t) => {
     const net = makeNetwork(); const A = makePeer(net); const B = makePeer(net);
     A.setActor();
     const r = await A.use('projects').createProject({
-      title: 'Bnty', description: '', goal: '0', deadline: '2027-01-01', tags: [], status: 'ACTIVE'
+      title: 'Bnty', description: '', goal: '0', deadline: nextYear, tags: [], status: 'ACTIVE'
     });
     await A.use('projects').addBounty(r.key, { title: 'Fix it', amount: 50 });
     B.setActor();
@@ -136,7 +138,7 @@ describe('projects: milestones + bounties + pledges', (t) => {
     const net = makeNetwork(); const A = makePeer(net); const B = makePeer(net);
     A.setActor();
     const r = await A.use('projects').createProject({
-      title: 'Fund', description: '', goal: '100', deadline: '2027-01-01', tags: [], status: 'ACTIVE'
+      title: 'Fund', description: '', goal: '100', deadline: nextYear, tags: [], status: 'ACTIVE'
     });
     B.setActor();
     await B.use('projects').pledgeToProject(r.key, B.keypair.id, 25);
@@ -150,7 +152,7 @@ describe('projects: milestones + bounties + pledges', (t) => {
     const net = makeNetwork(); const A = makePeer(net); const B = makePeer(net);
     A.setActor();
     const r = await A.use('projects').createProject({
-      title: 'Conf', description: '', goal: '100', deadline: '2027-01-01', tags: [], status: 'ACTIVE'
+      title: 'Conf', description: '', goal: '100', deadline: nextYear, tags: [], status: 'ACTIVE'
     });
     B.setActor();
     await B.use('projects').pledgeToProject(r.key, B.keypair.id, 30, { transferId: 'tx1' });
@@ -168,7 +170,7 @@ describe('projects: permissions + validation', (t) => {
     const net = makeNetwork(); const A = makePeer(net); const B = makePeer(net);
     A.setActor();
     const r = await A.use('projects').createProject({
-      title: 'Guarded', description: '', goal: '100', deadline: '2027-01-01', tags: [], status: 'ACTIVE'
+      title: 'Guarded', description: '', goal: '100', deadline: nextYear, tags: [], status: 'ACTIVE'
     });
     B.setActor();
     await throwsAsync(() => B.use('projects').updateProject(r.key, { title: 'Hacked' }), /Unauthorized/);
@@ -178,7 +180,7 @@ describe('projects: permissions + validation', (t) => {
     const net = makeNetwork(); const A = makePeer(net); const B = makePeer(net);
     A.setActor();
     const r = await A.use('projects').createProject({
-      title: 'NoZero', description: '', goal: '100', deadline: '2027-01-01', tags: [], status: 'ACTIVE'
+      title: 'NoZero', description: '', goal: '100', deadline: nextYear, tags: [], status: 'ACTIVE'
     });
     B.setActor();
     await throwsAsync(() => B.use('projects').pledgeToProject(r.key, B.keypair.id, 0), /Invalid amount/);
@@ -187,7 +189,7 @@ describe('projects: permissions + validation', (t) => {
   t('author cannot claim own bounty', async () => {
     const net = makeNetwork(); const A = makePeer(net); A.setActor();
     const r = await A.use('projects').createProject({
-      title: 'SelfClaim', description: '', goal: '0', deadline: '2027-01-01', tags: [], status: 'ACTIVE'
+      title: 'SelfClaim', description: '', goal: '0', deadline: nextYear, tags: [], status: 'ACTIVE'
     });
     await A.use('projects').addBounty(r.key, { title: 'B', amount: 10 });
     await throwsAsync(() => A.use('projects').claimBounty(r.key, 0, A.keypair.id), /Authors cannot claim/);

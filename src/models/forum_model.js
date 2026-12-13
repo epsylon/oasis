@@ -170,19 +170,23 @@ module.exports = ({ cooler, cryptoModel, forumCrypto }) => {
     });
   }
 
-  function nestReplies(flat) {
+  function nestReplies(flat, parents = new Map()) {
     const lookup = new Map();
     const roots = [];
     for (const msg of flat) {
       msg.children = [];
       lookup.set(msg.key, msg);
     }
+    const nearest = (key) => {
+      const walked = new Set();
+      let k = key;
+      while (k && !lookup.has(k) && !walked.has(k)) { walked.add(k); k = parents.get(k) || null; }
+      return k ? lookup.get(k) || null : null;
+    };
     for (const msg of flat) {
-      if (msg.parent && lookup.has(msg.parent)) {
-        lookup.get(msg.parent).children.push(msg);
-      } else {
-        roots.push(msg);
-      }
+      const parent = msg.parent ? nearest(msg.parent) : null;
+      if (parent && parent !== msg) parent.children.push(msg);
+      else roots.push(msg);
     }
     return roots;
   }
@@ -541,15 +545,18 @@ module.exports = ({ cooler, cryptoModel, forumCrypto }) => {
       const fromPosts = (Array.isArray(ssbReplies) ? ssbReplies : [])
         .filter(m => m && m.value && m.value.content && m.value.content.type === 'post' && m.value.content.root === forumId)
         .map(m => ({ c: { ...m.value.content, branch: parentOf(m.value.content.branch) }, m }));
-      const replies = [...msgs.map(decodeReply), ...fromPosts]
-        .filter(r => r && !deleted.has(r.m.key))
+      const decoded = [...msgs.map(decodeReply), ...fromPosts].filter(Boolean);
+      const parents = new Map(decoded.map(({ c, m }) => [m.key, parentOf(c.branch)]));
+      const replies = decoded
+        .filter(r => !deleted.has(r.m.key))
         .map(({ c, m }) => ({
           key: m.key,
           text: fullText(chunkIdx, c, m.value.author),
           author: m.value.author,
           timestamp: m.value.timestamp,
-          parent: c.branch || null
-        }));
+          parent: parents.get(m.key)
+        }))
+        .sort((a, b) => ((a.timestamp || 0) - (b.timestamp || 0)) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
       const [, { positives: p, negatives: n }] = await Promise.all([
         Promise.all(replies.map(async (r) => {
           const { positives: rp, negatives: rn } = await aggregateVotes(ssbClient, r.key, deleted);
@@ -565,7 +572,7 @@ module.exports = ({ cooler, cryptoModel, forumCrypto }) => {
       const negativeVotes = n + replyNeg;
       const totalScore = positiveVotes - negativeVotes;
       return {
-        messages: nestReplies(replies),
+        messages: nestReplies(replies, parents),
         total: replies.length,
         positiveVotes,
         negativeVotes,

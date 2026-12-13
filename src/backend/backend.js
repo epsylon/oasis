@@ -1205,6 +1205,16 @@ const openTribeListFor = async (contentType, filter, q, fields) => {
   const list = (await tribeItemsFor(contentType)).filter(t => (f !== 'mine' || t.author === uid) && (f !== 'recent' || (Date.parse(t.createdAt) || Number(t._ts) || 0) >= Date.now() - 86400000));
   return applyTextSearch(list.map(SNAPSHOT_SHAPES[contentType]), q, fields);
 };
+const noteClearnetTargets = (index) => {
+  const { CLEARNET_MODULES, clearnetItemHref } = require('../views/main_views');
+  const targets = new Map();
+  for (const entry of index || []) {
+    for (const mod of CLEARNET_MODULES) {
+      for (const it of (entry.items && entry.items[mod.key]) || []) if (it && it.id) targets.set(it.id, { href: clearnetItemHref(mod.modulePath || mod.key, it.title, it.id), title: it.title || '' });
+    }
+  }
+  require('../views/clearnet_view').setPublicTargets(targets);
+};
 const buildClearnetIndex = async () => {
   const all = await inhabitantsModel.listInhabitants({ filter: 'all', includeInactive: true }).catch(() => []);
   const out = [];
@@ -1225,7 +1235,7 @@ const getClearnetIndex = async (force = false) => {
   if (!force && clearnetIndexCache.data && Date.now() - clearnetIndexCache.ts < CLEARNET_INDEX_TTL_MS) return clearnetIndexCache.data;
   if (!clearnetIndexCache.building) {
     const slot = clearnetIndexCache;
-    slot.building = buildClearnetIndex().then(data => { if (clearnetIndexCache === slot) clearnetIndexCache = { ts: Date.now(), data, building: null }; return data; }).catch(() => { slot.building = null; return slot.data || []; });
+    slot.building = buildClearnetIndex().then(data => { if (clearnetIndexCache === slot) clearnetIndexCache = { ts: Date.now(), data, building: null }; noteClearnetTargets(data); return data; }).catch(() => { slot.building = null; return slot.data || []; });
   }
   return clearnetIndexCache.building;
 };
@@ -1314,7 +1324,8 @@ const collectClearnetItems = async (feedId, prefs, { max = 5 } = {}) => {
   const on = (kind, d = decisions) => (x) => { const ok = clearnetPublicSync(kind, x, feedId, prefs, d); if (ok) notePublic(x); return ok; };
   const items = { shops: [], jobs: [], events: [], projects: [], posts: [], audios: [], videos: [], images: [], documents: [], torrents: [], files: [], podcasts: [], school: [], market: [], feed: [], wiki: [], bookmarks: [], emergencies: [], campaigns: [], housing: [], rooms: [], maps: [], calendars: [] };
   const tagsOf =(x) => (Array.isArray(x && x.tags) ? x.tags : []).map(t => String(t || '').trim()).filter(Boolean).slice(0, 12);
-  const dated = (item, ts) => ({ ...item, ts, meta: item.meta || dayOf(ts) });
+  const { maskMentions } = require('./renderStyledText');
+  const dated = (item, ts) => ({ ...item, title: maskMentions(item.title), snippet: maskMentions(item.snippet), ts, meta: item.meta || dayOf(ts) });
   const mediaItemMapper = (m, { withImage = false, mediaKind = null } = {}) => dated({
     id: m.key,
     title: m.title || 'Untitled',
@@ -1860,7 +1871,7 @@ const refreshInboxCount = async (messagesOpt) => {
 
 const refreshMentionsCount = async () => {
   try {
-    const { active } = mentionsModel.sortOut(await mentionsAllowed(await mentionsModel.listMentions('ALL')));
+    const { active } = mentionsModel.sortOut(await mentionsAllowed(await mentionsModel.listMentions('ALL', { quiet: true })));
     sharedState.setMentionsTotal(active.length);
     sharedState.setMentionsCount(mentionsModel.unseenOf(active).length);
   } catch (_) {}
@@ -2110,14 +2121,13 @@ async function fetchProfileItems(feedId, prefs) {
 
 const { BARE_MENTION_RE, HASHTAG_RE } = require('./renderStyledText');
 const { WORD_CHARS } = require('./word_chars');
-const feedForName = (name) => {
+const feedsForName = (name) => {
   const wanted = String(name).toLowerCase();
   const fromTable = (about.named(name) || []).filter(m => m && String(m.name || '').toLowerCase() === wanted).map(m => String(m.feed || '')).filter(Boolean);
-  const feeds = [...new Set([...fromTable, ...nameCache.named(name)])];
-  return feeds.length === 1 ? feeds[0] : null;
+  return [...new Set([...fromTable, ...nameCache.named(name)])];
 };
-require('./renderStyledText').setMentionResolver(feedForName);
-const linkMentions = (text) => {
+require('./renderStyledText').setMentionResolver(feedsForName);
+const linkMentions = (text, near = null) => {
   const src = String(text || '');
   const { resolveBareMention } = require('./renderStyledText');
   let out = '';
@@ -2125,12 +2135,27 @@ const linkMentions = (text) => {
   for (const m of src.matchAll(BARE_MENTION_RE)) {
     const at = m.index + m[1].length;
     if (at < last) continue;
-    const hit = resolveBareMention(src, at + 1, m[2], feedForName);
-    if (!hit) continue;
+    const hit = resolveBareMention(src, at + 1, m[2], feedsForName, near);
+    if (!hit || !hit.feedId) continue;
     out += `${src.slice(last, at)}[@${hit.name}](${hit.feedId})`;
     last = at + 1 + hit.name.length;
   }
   return out + src.slice(last);
+};
+const threadPeople = async (rootId) => {
+  const people = new Set();
+  const at = await commentsModel.locate(rootId).catch(() => null);
+  if (at && at.author) people.add(at.author);
+  for (const m of await commentsModel.listFor(rootId).catch(() => [])) if (m && m.value && m.value.author) people.add(m.value.author);
+  return [people];
+};
+const forumPeople = async (forumId, parentId) => {
+  const tiers = [];
+  const parent = parentId ? await forumModel.getMessageById(parentId).catch(() => null) : null;
+  if (parent && parent.author) tiers.push(new Set([parent.author]));
+  const forum = await forumModel.getForumById(forumId).catch(() => null);
+  if (forum) tiers.push(new Set(forum.participants || []));
+  return tiers;
 };
 const extractMentions = async (text) => {
   const mentions = ssbMentions(text) || [];
@@ -2791,7 +2816,7 @@ const sendClearnetRss = async (ctx, mods, label, query) => {
   const rssItems = items.slice(0, CLEARNET_RSS_ITEMS).map(it => {
     const link = `${base}/c/${it.mod.modulePath || it.mod.key}/${encodeURIComponent(clearnetSlugFor(it.title, it.id))}`;
     const date = new Date(Number(it.ts) || Date.now()).toUTCString();
-    return `    <item>\n      <title>${esc(it.title || i18n.cnUntitled)}</title>\n      <link>${esc(link)}</link>\n      <guid isPermaLink="false">${esc(String(it.id || link))}</guid>\n      <pubDate>${date}</pubDate>\n      <description>${esc(String(it.snippet || '').slice(0, 500))}</description>\n    </item>`;
+    return `    <item>\n      <title>${esc(it.title || i18n.cnUntitled)}</title>\n      <link>${esc(link)}</link>\n      <guid isPermaLink="false">${esc(String(it.id || link))}</guid>\n      <pubDate>${date}</pubDate>\n      <description>${esc(require('../views/clearnet_view').cnSummary(it.snippet, 500))}</description>\n    </item>`;
   }).join('\n');
   ctx.type = 'application/xml; charset=utf-8';
   ctx.set('Cache-Control', 'public, max-age=600');
@@ -3145,7 +3170,7 @@ const relationView = async () => {
     const following = await friend.followingIds().catch(() => new Set());
     for (const id of following) if (sharedState.isPubId && sharedState.isPubId(id)) following.delete(id);
     const mentioned = new Set();
-    for (const m of await mentionsModel.listMentions('ALL').catch(() => [])) {
+    for (const m of await mentionsModel.listMentions('ALL', { quiet: true }).catch(() => [])) {
       for (const k of [m.key, m.root, m.content && m.content.type === 'post' ? m.content.root : null]) if (typeof k === 'string' && k.startsWith('%')) mentioned.add(k);
     }
     return { following, replicated: await spreads.ownTargets().catch(() => new Set()), mentioned };
@@ -3656,7 +3681,8 @@ const inhabitantCardDetails = async (users) => {
 const commentLocationHref = async (id) => {
   const at = await commentsModel.locate(id).catch(() => null);
   if (!at || !at.rootType) return null;
-  if (at.rootType === 'forum') return `/forum/${encodeURIComponent(at.rootId)}${at.commentId ? `#${require('../views/main_views').forumReplyAnchor(at.commentId)}` : ''}`;
+  if (at.rootType === 'forum' && at.commentId) return `/forum/${encodeURIComponent(at.rootId)}#${require('../views/main_views').forumReplyAnchor(at.commentId)}`;
+  if (at.rootType === 'forum' && !(at.content && at.content.root)) return `/forum/${encodeURIComponent(at.rootId)}`;
   const base = require('../views/activity_view').getViewDetailsAction(at.rootType, { id: at.rootId, author: at.author, content: at.content || {} });
   if (!base || base === '/activity') return null;
   const open = base.includes('#') ? base : `${base}${base.includes('?') ? '&' : '?'}comments=open`;
@@ -4262,6 +4288,7 @@ const commentAction = async (ctx, kind, idParam) => {
   const blobMarkdown = await handleBlobUpload(ctx, 'blob');
   if (blobMarkdown) text += blobMarkdown;
   if (isBlankText(text)) { failWith(ctx, 'publishEmpty', rt); return; }
+  text = linkMentions(text, await threadPeople(itemId));
   const keepComment = (e) => keepText(ctx, e, {
     title: require('../views/main_views').i18n.voteNewCommentLabel,
     action: ctx.path,
@@ -4728,8 +4755,9 @@ async function renderBlobMarkdown(text, mentions = {}, myFeedId, myUsername) {
   return text;
 }
 
-async function resolveMentionText(text) {
+async function resolveMentionText(text, near = null) {
   if (!text || typeof text !== 'string') return text;
+  if (near) text = linkMentions(text, near);
   const mentionRe = /@([A-Za-z0-9_\-\.+=\/]+\.ed25519)/g;
   const matches = [...text.matchAll(mentionRe)];
   if (!matches.length) return text;
@@ -10635,13 +10663,13 @@ router
     const items = [];
     for (const ep of episodes.slice(0, PODCAST_FEED_MAX)) {
       const facts = await blobFacts(ep.media.blobId, ep.media.kind);
-      items.push(`    <item>\n      <title>${esc(`#${Number(ep.number) || 0} · ${ep.title || ''}`)}</title>\n      <link>${esc(page)}</link>\n      <guid isPermaLink="false">${esc(ep.id)}</guid>\n      <pubDate>${new Date(ep.createdAt || Date.now()).toUTCString()}</pubDate>\n      <description>${esc(ep.description || '')}</description>\n      <enclosure url="${esc(base + cnBlobUrl(ep.media.blobId))}" length="${facts.size}" type="${esc(facts.type)}"/>\n      <itunes:episode>${Number(ep.number) || 0}</itunes:episode>\n    </item>`);
+      items.push(`    <item>\n      <title>${esc(`#${Number(ep.number) || 0} · ${ep.title || ''}`)}</title>\n      <link>${esc(page)}</link>\n      <guid isPermaLink="false">${esc(ep.id)}</guid>\n      <pubDate>${new Date(ep.createdAt || Date.now()).toUTCString()}</pubDate>\n      <description>${esc(require('../views/clearnet_view').cnSummary(ep.description, 2000))}</description>\n      <enclosure url="${esc(base + cnBlobUrl(ep.media.blobId))}" length="${facts.size}" type="${esc(facts.type)}"/>\n      <itunes:episode>${Number(ep.number) || 0}</itunes:episode>\n    </item>`);
     }
     const cover = channel.cover && channel.cover.kind === 'image' && channel.cover.blobId ? base + cnBlobUrl(channel.cover.blobId) : '';
     const category = PODCAST_ITUNES_CATEGORY[channel.category] || '';
     ctx.type = 'application/xml; charset=utf-8';
     ctx.set('Cache-Control', 'public, max-age=600');
-    ctx.body = `<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:atom="http://www.w3.org/2005/Atom">\n  <channel>\n    <title>${esc(channel.title || i18n.cnUntitled)}</title>\n    <link>${esc(page)}</link>\n    <atom:link href="${esc(`${page}/rss`)}" rel="self" type="application/rss+xml"/>\n    <description>${esc(channel.description || '')}</description>\n    <itunes:explicit>false</itunes:explicit>\n${cover ? `    <itunes:image href="${esc(cover)}"/>\n    <image><url>${esc(cover)}</url><title>${esc(channel.title || '')}</title><link>${esc(page)}</link></image>\n` : ''}${category ? `    <itunes:category text="${esc(category)}"/>\n` : ''}${items.join('\n')}\n  </channel>\n</rss>`;
+    ctx.body = `<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:atom="http://www.w3.org/2005/Atom">\n  <channel>\n    <title>${esc(channel.title || i18n.cnUntitled)}</title>\n    <link>${esc(page)}</link>\n    <atom:link href="${esc(`${page}/rss`)}" rel="self" type="application/rss+xml"/>\n    <description>${esc(require('../views/clearnet_view').cnSummary(channel.description, 2000))}</description>\n    <itunes:explicit>false</itunes:explicit>\n${cover ? `    <itunes:image href="${esc(cover)}"/>\n    <image><url>${esc(cover)}</url><title>${esc(channel.title || '')}</title><link>${esc(page)}</link></image>\n` : ''}${category ? `    <itunes:category text="${esc(category)}"/>\n` : ''}${items.join('\n')}\n  </channel>\n</rss>`;
   })
   .get("/c/videos/:id", async (ctx) => {
     ctx.params.id = await clearnetIdFor('videos', ctx.params.id);
@@ -12594,7 +12622,7 @@ router
   )
   .post("/subtopic/:message", koaBody(), async (ctx) => {
     const { message } = ctx.params;
-    const text = linkMentions(stripDangerousTags(String(ctx.request.body.text)));
+    const text = linkMentions(stripDangerousTags(String(ctx.request.body.text)), await threadPeople(message));
     const rawContentWarning = stripDangerousTags(String(ctx.request.body.contentWarning).trim());
     const contentWarning =
       rawContentWarning.length > 0 ? rawContentWarning : undefined;
@@ -12627,7 +12655,7 @@ router
     } catch {
       decodedMessage = ctx.params.message;
     }
-    const text = linkMentions(stripDangerousTags(String(ctx.request.body.text)));
+    const text = linkMentions(stripDangerousTags(String(ctx.request.body.text)), await threadPeople(decodedMessage));
     const rawContentWarning = stripDangerousTags(String(ctx.request.body.contentWarning));
     const contentWarning =
       rawContentWarning.length > 0 ? rawContentWarning : undefined;
@@ -12811,7 +12839,7 @@ router
   })
   .post('/forum/:id/message', koaBody({ multipart: true }), async ctx => {
     const { message, parentId } = ctx.request.body;
-    let cleanedMsg = linkMentions(stripDangerousTags(message));
+    let cleanedMsg = linkMentions(stripDangerousTags(message), await forumPeople(ctx.params.id, parentId));
     const blobMarkdown = await handleBlobUpload(ctx, 'blob');
     if (blobMarkdown) cleanedMsg += blobMarkdown;
     const keepReply = async (err) => {
@@ -13077,7 +13105,7 @@ router
     const imageMarkdown = ctx.request.files?.blob ? await handleBlobUpload(ctx, 'blob') : null;
     const fullText = imageMarkdown ? (text ? text + '\n' : '') + imageMarkdown : text;
     if (isBlankText(fullText)) { ctx.redirect(`/feed/${encodeURIComponent(ctx.params.feedId)}`); return; }
-    await feedModel.addComment(ctx.params.feedId, fullText);
+    await feedModel.addComment(ctx.params.feedId, linkMentions(fullText, await threadPeople(ctx.params.feedId)));
     ctx.redirect(`/feed/${encodeURIComponent(ctx.params.feedId)}`);
   })
   .post("/bookmarks/create", koaBody(), async (ctx) => {
@@ -13607,7 +13635,7 @@ router
     if (tooLong(ctx, ctx.request.body.message, MAX_TEXT_LENGTH, 'Text')) return;
     const message = stripDangerousTags((ctx.request.body.message || '').trim());
     if (!message || message.length === 0 || message.length > 280) { ctx.redirect(`/tribe/${encodeURIComponent(ctx.params.id)}?section=feed`); return; }
-    const data = { args: [tribe.id, 'feed', { description: await resolveMentionText(message) }], form: clearnetFormOf(ctx.request.body) };
+    const data = { args: [tribe.id, 'feed', { description: await resolveMentionText(message, [new Set(tribe.members || [])]) }], form: clearnetFormOf(ctx.request.body) };
     if (await scheduleModule(ctx, 'tribeContent', data, `/tribe/${encodeURIComponent(tribe.id)}`)) return;
     await tribeExposeCreated(ctx, tribe, await tribesContentModel.create(...data.args));
     ctx.redirect(`/tribe/${encodeURIComponent(ctx.params.id)}?section=feed&sent=1`);
@@ -13627,7 +13655,7 @@ router
     const b = ctx.request.body;
     if (tooLong(ctx, b.title, MAX_TITLE_LENGTH, 'Title') || tooLong(ctx, b.description, LONG_TEXT_MAX, 'Description')) return;
     if (b.date && b.date < new Date().toISOString().split('T')[0]) { ctx.redirect(`/tribe/${encodeURIComponent(ctx.params.id)}?section=events&action=create`); return; }
-    const data = { args: [tribe.id, 'event', { title: stripDangerousTags(b.title), description: await resolveMentionText(stripDangerousTags(b.description)), date: b.date, location: stripDangerousTags(b.location), attendees: [getViewerId()] }], form: clearnetFormOf(ctx.request.body) };
+    const data = { args: [tribe.id, 'event', { title: stripDangerousTags(b.title), description: await resolveMentionText(stripDangerousTags(b.description), [new Set(tribe.members || [])]), date: b.date, location: stripDangerousTags(b.location), attendees: [getViewerId()] }], form: clearnetFormOf(ctx.request.body) };
     if (await scheduleModule(ctx, 'tribeContent', data, `/tribe/${encodeURIComponent(tribe.id)}`)) return;
     await tribeExposeCreated(ctx, tribe, await tribesContentModel.create(...data.args));
     ctx.redirect(`/tribe/${encodeURIComponent(ctx.params.id)}?section=events`);
@@ -13646,7 +13674,7 @@ router
     const b = ctx.request.body;
     if (tooLong(ctx, b.title, MAX_TITLE_LENGTH, 'Title') || tooLong(ctx, b.description, LONG_TEXT_MAX, 'Description')) return;
     if (b.deadline && b.deadline < new Date().toISOString().split('T')[0]) { ctx.redirect(`/tribe/${encodeURIComponent(ctx.params.id)}?section=tasks&action=create`); return; }
-    const data = { args: [tribe.id, 'task', { title: stripDangerousTags(b.title), description: await resolveMentionText(stripDangerousTags(b.description)), priority: b.priority, deadline: b.deadline, assignees: [] }], form: clearnetFormOf(ctx.request.body) };
+    const data = { args: [tribe.id, 'task', { title: stripDangerousTags(b.title), description: await resolveMentionText(stripDangerousTags(b.description), [new Set(tribe.members || [])]), priority: b.priority, deadline: b.deadline, assignees: [] }], form: clearnetFormOf(ctx.request.body) };
     if (await scheduleModule(ctx, 'tribeContent', data, `/tribe/${encodeURIComponent(tribe.id)}`)) return;
     await tribeExposeCreated(ctx, tribe, await tribesContentModel.create(...data.args));
     ctx.redirect(`/tribe/${encodeURIComponent(ctx.params.id)}?section=tasks`);
@@ -13694,7 +13722,7 @@ router
     if (tooLong(ctx, b.title, MAX_TITLE_LENGTH, 'Title') || tooLong(ctx, b.description, LONG_TEXT_MAX, 'Description')) return;
     if (b.deadline && b.deadline < new Date().toISOString().split('T')[0]) { ctx.redirect(`/tribe/${encodeURIComponent(ctx.params.id)}?section=votations&action=create`); return; }
     const options = [b.option1, b.option2, b.option3, b.option4].filter(Boolean).map(o => stripDangerousTags(o));
-    const data = { args: [tribe.id, 'votation', { title: stripDangerousTags(b.title), description: await resolveMentionText(stripDangerousTags(b.description)), deadline: b.deadline, options, votes: {} }], form: clearnetFormOf(ctx.request.body) };
+    const data = { args: [tribe.id, 'votation', { title: stripDangerousTags(b.title), description: await resolveMentionText(stripDangerousTags(b.description), [new Set(tribe.members || [])]), deadline: b.deadline, options, votes: {} }], form: clearnetFormOf(ctx.request.body) };
     if (await scheduleModule(ctx, 'tribeContent', data, `/tribe/${encodeURIComponent(tribe.id)}`)) return;
     await tribeExposeCreated(ctx, tribe, await tribesContentModel.create(...data.args));
     ctx.redirect(`/tribe/${encodeURIComponent(ctx.params.id)}?section=votations`);
@@ -13735,7 +13763,7 @@ router
     if (tooLong(ctx, b.title, MAX_TITLE_LENGTH, 'Title')) return;
     if (longText.tooLong(b.description)) { keepThread(new Error('Text too long')); return; }
     try {
-      const data = { args: [tribe.id, 'forum', { title: stripDangerousTags(b.title), description: await resolveMentionText(stripDangerousTags(b.description)), category: b.category }], form: clearnetFormOf(ctx.request.body) };
+      const data = { args: [tribe.id, 'forum', { title: stripDangerousTags(b.title), description: await resolveMentionText(stripDangerousTags(b.description), [new Set(tribe.members || [])]), category: b.category }], form: clearnetFormOf(ctx.request.body) };
       if (await scheduleModule(ctx, 'tribeContent', data, `/tribe/${encodeURIComponent(tribe.id)}`)) return;
       await tribeExposeCreated(ctx, tribe, await tribesContentModel.create(...data.args));
     } catch (err) { keepThread(err); return; }
@@ -13755,7 +13783,7 @@ router
       backHref: threadHref
     });
     if (longText.tooLong(b.description)) { keepTribeReply(new Error('Text too long')); return; }
-    try { await tribesContentModel.create(tribe.id, 'forum-reply', { description: await resolveMentionText(stripDangerousTags(b.description)), parentId: ctx.params.forumId }); }
+    try { await tribesContentModel.create(tribe.id, 'forum-reply', { description: await resolveMentionText(stripDangerousTags(b.description), [new Set(tribe.members || [])]), parentId: ctx.params.forumId }); }
     catch (err) { keepTribeReply(err); return; }
     await tribeRefreshExposure(ctx.params.forumId);
     ctx.redirect(`/tribe/${encodeURIComponent(ctx.params.id)}?section=forum&thread=${encodeURIComponent(ctx.params.forumId)}`);

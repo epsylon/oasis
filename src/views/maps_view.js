@@ -1,7 +1,7 @@
 const { form, button, div, h2, h3, p, section, input, label, br, hr, a, span, textarea, select, option, img, strong, table, tr, td } =
   require("../server/node_modules/hyperaxe");
 const RAW_HTML = Symbol.for('oasis.rawHtml');
-const { renderStyledText, renderStyledHtml, escapeHtml } = require("../backend/renderStyledText");
+const { renderStyledText, renderStyledHtml, escapeHtml, excerptText } = require("../backend/renderStyledText");
 
 const moment = require("../server/node_modules/moment");
 const { renderCommentsSection } = require("./comments_view");
@@ -328,12 +328,7 @@ const renderMarkerForm = (mapObj, returnTo, params = {}, tribeMembers = [], ctx 
         a({ href: mkCleanUrl, class: "filter-btn" }, i18n.mapClearPick))));
 };
 
-const popupNotes = (s, n = 600) => {
-  const text = String(s || "").trim();
-  if (text.length <= n) return text;
-  const cut = text.slice(0, n);
-  return cut.slice(0, Math.max(cut.lastIndexOf(" "), n - 40)) + "…";
-};
+const popupNotes = (s, n = 600) => excerptText(s, n);
 
 const renderPinPopup = (mk, i, ctx = {}) => {
   const lat = numOrNull(mk.lat) === null ? 0 : numOrNull(mk.lat);

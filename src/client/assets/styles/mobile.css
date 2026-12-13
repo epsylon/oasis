@@ -496,6 +496,11 @@ h3 { font-size: 1em !important; }
   padding-left: 8px !important;
 }
 
+.forum-replies {
+  margin-left: 4px !important;
+  padding-left: 8px !important;
+}
+
 .comment-body-row {
   flex-direction: column !important;
 }

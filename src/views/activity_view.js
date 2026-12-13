@@ -268,7 +268,7 @@ const OPINION_ROUTES = {
   votes:       (id) => `/votes/opinions/${encodeURIComponent(id)}`
 };
 const moment = require("../server/node_modules/moment");
-const { renderStyledText, escapeHtml, safeExternalHref } = require('../backend/renderStyledText');
+const { renderStyledText, escapeHtml, safeExternalHref, excerptText } = require('../backend/renderStyledText');
 const { renderPollInline, renderVotedChip, renderPollResultsField, renderPollStatusChip, renderPollTypeChip } = require('./polls_view');
 const { renderVoteInline, renderVoteVotedChip, renderVoteResultsField } = require('./vote_view');
 const { getConfig } = require("../configs/config-manager.js");
@@ -370,7 +370,7 @@ function stripHtml(s) {
 function excerptPostText(content, max = 220) {
   const raw = stripHtml(content?.text || content?.description || content?.title || '');
   if (!raw) return '';
-  return raw.length > max ? raw.slice(0, max - 1) + '…' : raw;
+  return excerptText(raw, max);
 }
 
 const decodeMaybe = (s) => {
@@ -521,7 +521,7 @@ const renderTribeOpenedCard = (action, date, authorName, following = null, retur
     }),
     div({ class: 'card-section' },
       c.title ? h2(origin.href ? a({ href: origin.href }, c.title) : c.title) : null,
-      c.description ? p({ class: 'post-text post-text-pre' }, ...renderStyledText(String(c.description).slice(0, 600))) : null,
+      c.description ? p({ class: 'post-text post-text-pre' }, ...renderStyledText(excerptText(c.description, 600))) : null,
       c.date || c.location ? p({ class: 'post-text' }, [c.date, c.location].filter(Boolean).join(' · ')) : null,
       media,
       bookmarkHref ? a({ href: bookmarkHref, target: '_blank', rel: 'noopener noreferrer' }, c.url) : null
@@ -765,7 +765,7 @@ function renderActionCards(actions, userId, allActions, spreadMap = new Map(), e
           div({ class: 'map-card-info' },
             span({ class: 'map-coords' }, `${(parseFloat(lat) || 0).toFixed(4)}, ${(parseFloat(lng) || 0).toFixed(4)}`)
           ),
-          content.description ? p({ class: 'map-description' }, content.description) : ""
+          content.description ? p({ class: 'map-description' }, ...renderStyledText(String(content.description))) : ""
         )
       );
     }
@@ -917,8 +917,7 @@ function renderActionCards(actions, userId, allActions, spreadMap = new Map(), e
       const { contentWarning, text } = content || {};
       const rawText = text || '';
       const POST_TRUNCATE_LEN = 1000;
-      const isTruncated = rawText.length > POST_TRUNCATE_LEN;
-      const displayText = isTruncated ? rawText.slice(0, POST_TRUNCATE_LEN) + '…' : rawText;
+      const displayText = excerptText(rawText, POST_TRUNCATE_LEN);
       const isHtml = typeof displayText === 'string' && /<\/?[a-z][\s\S]*>/i.test(displayText);
       let bodyNode;
       if (isHtml) {
@@ -1250,11 +1249,11 @@ function renderActionCards(actions, userId, allActions, spreadMap = new Map(), e
     if (type === 'shop') {
       const { title, shortDescription, description, location } = content;
       const shopKey = action.id || action.key || '';
-      const displayDesc = shortDescription || (description ? (description.length > 140 ? description.slice(0, 140) + "\u2026" : description) : "");
+      const displayDesc = shortDescription || excerptText(description, 140);
       cardBody.push(
         div({ class: 'card-section shop' },
           cardTitleRow(title || shopKey, shopKey ? `/shops/${encodeURIComponent(shopKey)}` : null),
-          displayDesc ? p({ class: 'tribe-card-description' }, displayDesc) : null,
+          displayDesc ? p({ class: 'tribe-card-description' }, ...renderStyledText(displayDesc)) : null,
           location ? cardChipLine('📍', location) : null
         )
       );
@@ -1351,11 +1350,11 @@ function renderActionCards(actions, userId, allActions, spreadMap = new Map(), e
     if (type === 'chat') {
       const { title, description } = content;
       const chatKey = action.id || action.key || '';
-      const displayDesc = description ? (description.length > 140 ? description.slice(0, 140) + "\u2026" : description) : "";
+      const displayDesc = excerptText(description, 140);
       cardBody.push(
         div({ class: 'card-section chat' },
           cardTitleRow(title || chatKey, chatKey ? `/chats/${encodeURIComponent(chatKey)}#chat-latest` : null),
-          displayDesc ? p({ class: 'tribe-card-description' }, displayDesc) : null
+          displayDesc ? p({ class: 'tribe-card-description' }, ...renderStyledText(displayDesc)) : null
         )
       );
     }
@@ -1376,7 +1375,7 @@ function renderActionCards(actions, userId, allActions, spreadMap = new Map(), e
       cardBody.push(
         div({ class: 'card-section' },
           cardTitleRow(roomTitle || roomKey, roomKey ? `/rooms/${encodeURIComponent(roomKey)}` : null),
-          content.description ? p({ class: 'tribe-card-description' }, String(content.description).slice(0, 200)) : null
+          content.description ? p({ class: 'tribe-card-description' }, ...renderStyledText(excerptText(content.description, 200))) : null
         )
       );
     }
@@ -1422,11 +1421,11 @@ function renderActionCards(actions, userId, allActions, spreadMap = new Map(), e
       const pTitle = content.title || action.title || '';
       const pHref = type === 'podcast' ? `/podcasts/${encodeURIComponent(pKey)}` : `/podcasts/episode/${encodeURIComponent(pKey)}`;
       const pDesc = stripMediaMarkdown(content.description);
-      const pShortDesc = pDesc ? (pDesc.length > 140 ? pDesc.slice(0, 140) + "\u2026" : pDesc) : '';
+      const pShortDesc = excerptText(pDesc, 140);
       cardBody.push(
         div({ class: 'card-section' },
           type === 'podcastEpisode' ? null : cardTitleRow(pTitle || pKey, pKey ? pHref : null),
-          pShortDesc ? p({ class: 'tribe-card-description' }, pShortDesc) : null,
+          pShortDesc ? p({ class: 'tribe-card-description' }, ...renderStyledText(pShortDesc)) : null,
           renderMediaObject(type === 'podcast' ? content.cover : content.media, type === 'podcast' ? pHref : null)
         )
       );
@@ -1611,7 +1610,7 @@ function renderActionCards(actions, userId, allActions, spreadMap = new Map(), e
       cardBody.push(
         div({ class: 'card-section school' },
           cardTitleRow(title, titleHref),
-          description ? p({ class: 'tribe-card-description' }, String(description).length > 220 ? String(description).slice(0, 220) + '…' : description) : null
+          description ? p({ class: 'tribe-card-description' }, ...renderStyledText(excerptText(description, 220))) : null
         )
       );
     }
@@ -1700,7 +1699,7 @@ function renderActionCards(actions, userId, allActions, spreadMap = new Map(), e
       cardBody.push(
         div({ class: 'card-section parliament' },
           cardTitleRow(title, null),
-          reasons ? p({ class: 'card-section-text' }, reasons) : null,
+          reasons ? p({ class: 'card-section-text' }, ...renderStyledText(String(reasons))) : null,
           voteId ? cardMeta('☑', a({ href: `/votes/${encodeURIComponent(voteId)}`, class: 'tag-link' }, i18n.parliamentOpenVote)) : null
         )
       );
@@ -1722,7 +1721,7 @@ function renderActionCards(actions, userId, allActions, spreadMap = new Map(), e
       cardBody.push(
         div({ class: 'card-section parliament' },
           cardTitleRow(question, null),
-          description ? p({ class: 'card-section-text' }, description) : null,
+          description ? p({ class: 'card-section-text' }, ...renderStyledText(String(description))) : null,
           proposer ? cardMeta('👤', userLink(proposer)) : null,
           cardDate(enactedAt)
         )
@@ -1995,6 +1994,10 @@ function getViewDetailsAction(type, action) {
     case 'shop':       return `/shops/${id}`;
     case 'shopProduct': return `/shops/product/${id}`;
     case 'chat':       return `/chats/${id}`;
+    case 'chatMessage': return action.content?.chatId ? `/chats/${encodeURIComponent(action.content.chatId)}#${forumReplyAnchor(action.tipId || action.id || action.key)}` : '/chats';
+    case 'padEntry':   return action.content?.padId ? `/pads/${encodeURIComponent(action.content.padId)}` : '/pads';
+    case 'feed-action': return action.content?.root ? `/feed/${encodeURIComponent(action.content.root)}` : '/feed';
+    case 'schoolLesson': return action.content?.courseId ? `/school/lesson/${encodeURIComponent(action.content.courseId)}/${id}` : '/school';
     case 'pad':        return `/pads/${id}`;
     case 'room':       return `/rooms/${id}`;
     case 'wikiPage':   return `/wiki/${id}`;

@@ -2,7 +2,7 @@ const { div, h2, p, section, button, form, span, table, thead, tbody, tr, th, td
 const { template, i18n, renderModuleStatsBy, paged, renderSearchButton } = require("./main_views");
 const moment = require("../server/node_modules/moment");
 const { config } = require("../server/SSB_server.js");
-const { renderStyledText } = require("../backend/renderStyledText");
+const { renderStyledText, excerptText } = require("../backend/renderStyledText");
 
 const userId = config.keys.id;
 
@@ -82,10 +82,7 @@ const renderToolbar = (current, search, hasItems, items = null, emptyLogs = fals
         renderSearchBox(current, search, items)
       );
 
-const truncate = (value, max = 160) => {
-  const text = String(value == null ? '' : value).trim();
-  return text.length > max ? `${text.slice(0, max)}\u2026` : text;
-};
+const truncate = (value, max = 160) => excerptText(value, max);
 
 const renderLogPreview = (item) => {
   const text = truncate(item.text);

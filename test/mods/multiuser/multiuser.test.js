@@ -1,6 +1,8 @@
 const { eq, ok, notOk } = require('../../helpers/assert');
 const { makeNetwork, makePeer } = require('../../helpers/setup');
 
+const nextYear = new Date(Date.now() + 365 * 86400000).toISOString().slice(0, 10);
+
 describe('multi-user (3+ peers): tribe membership & content', (t) => {
   t('A creates tribe, B and C both join → Members:3, all see same content', async () => {
     const net = makeNetwork();
@@ -82,7 +84,7 @@ describe('multi-user: transfers between three peers', (t) => {
     const net = makeNetwork();
     const A = makePeer(net); const B = makePeer(net); const C = makePeer(net);
     A.setActor();
-    await A.use('transfers').createTransfer(B.keypair.id, 'private-deal', '50', '2026-12-31', []);
+    await A.use('transfers').createTransfer(B.keypair.id, 'private-deal', '50', nextYear, []);
     C.setActor();
     const cList = await C.use('transfers').listAll('all');
     const ourTransfer = cList.find(t => t.concept === 'private-deal');
@@ -96,11 +98,11 @@ describe('multi-user: transfers between three peers', (t) => {
     const net = makeNetwork();
     const A = makePeer(net); const B = makePeer(net); const C = makePeer(net);
     A.setActor();
-    await A.use('transfers').createTransfer(B.keypair.id, 'help-A-to-B', '2', '2026-12-31', [], 'TIME');
+    await A.use('transfers').createTransfer(B.keypair.id, 'help-A-to-B', '2', nextYear, [], 'TIME');
     B.setActor();
-    await B.use('transfers').createTransfer(C.keypair.id, 'help-B-to-C', '3', '2026-12-31', [], 'TIME');
+    await B.use('transfers').createTransfer(C.keypair.id, 'help-B-to-C', '3', nextYear, [], 'TIME');
     C.setActor();
-    await C.use('transfers').createTransfer(A.keypair.id, 'help-C-to-A', '1', '2026-12-31', [], 'TIME');
+    await C.use('transfers').createTransfer(A.keypair.id, 'help-C-to-A', '1', nextYear, [], 'TIME');
 
     for (const peer of [A, B, C]) {
       peer.setActor();
@@ -133,7 +135,7 @@ describe('multi-user: votes across three peers', (t) => {
     const net = makeNetwork();
     const A = makePeer(net); const B = makePeer(net); const C = makePeer(net);
     A.setActor();
-    const vote = await A.use('votes').createVote('tea or coffee?', '2026-12-31', ['tea', 'coffee']);
+    const vote = await A.use('votes').createVote('tea or coffee?', nextYear, ['tea', 'coffee']);
     ok(vote && (vote.key || vote.id), 'vote created');
     const voteId = vote.key || vote.id;
 
