@@ -1,10 +1,11 @@
 const { div, h2, p, section, button, form, a, textarea, br, input, span, label, select, option, video, audio, table, tr, td } = require("../server/node_modules/hyperaxe");
 const { renderCommentsSection: renderSharedCommentsSection } = require("./comments_view");
-const { renderPublishAtField, renderMentionsFilter, template, i18n, renderOpinionsVoting, renderEngagement, renderStateChip, renderLifespanChip, renderEcoTax, renderSpreadEditWarning, renderCardTop, renderDocumentActions, renderModuleStatsBy, moduleIsEmpty, contentDeleteAction, paged, renderEditedChip, renderDetailShare, hasRelation, renderRelationFilters, hereAt, renderCountChip, renderLayoutSwitch, renderLayoutItems, layoutExcerpt, renderSearchButton, renderJoinQr } = require("./main_views");
+const { renderPublishAtField, renderMentionsFilter, template, i18n, renderOpinionsVoting, renderEngagement, renderStateChip, renderLifespanChip, renderEcoTax, renderSpreadEditWarning, renderCardTop, renderDocumentActions, renderPadCreateButton, renderModuleStatsBy, moduleIsEmpty, contentDeleteAction, paged, renderEditedChip, renderDetailShare, hasRelation, renderRelationFilters, hereAt, renderCountChip, renderLayoutSwitch, renderLayoutItems, layoutExcerpt, renderSearchButton, renderJoinQr } = require("./main_views");
 const { renderPhotoGallery, renderGalleryFields, renderZoomableImage } = require("./gallery_view");
 const { renderTribeOriginChip, renderScopeChip } = require("./clearnet_view");
 const { config } = require("../server/SSB_server.js");
 const { renderStyledText } = require("../backend/renderStyledText");
+const { renderPatchesFor, renderPatchUploadButton } = require("./dev_view");
 
 const renderMediaBlob = (value, attrs = {}) => {
   if (!value) return null;
@@ -117,7 +118,7 @@ const renderReportCategoryChip = (category) => {
     c === "ABUSE" ? i18n.reportsCategoryAbuse :
     c === "CONTENT" ? i18n.reportsCategoryContent :
     c;
-  return renderStateChip("whole", "◇", localized, "kind");
+  return renderStateChip("whole", "◇", localized, "section");
 };
 
 const renderReportCard = (report, userId, currentFilter = "all", spreadInfo) => {
@@ -442,12 +443,14 @@ exports.singleReportView = async (report, filter, comments = [], params = {}) =>
       : null,
     table({ class: "tribe-info-table jobs-info-table" }, ...infoRows),
     sideActions.length ? div({ class: "tribe-side-actions detail-action-row report-confirm-actions" }, ...sideActions) : null,
+    renderPatchesFor(params.patches),
     renderDocumentActions('reports', report.id, [
       form({ method: "GET", action: "/tasks" },
         input({ type: "hidden", name: "filter", value: "create" }),
         button({ type: "submit", class: "filter-btn" }, i18n.reportsCreateTaskButton)
-      )
-    ]),
+      ),
+      renderPadCreateButton(report.title)
+    ].filter(Boolean), params.patches ? [renderPatchUploadButton('reports', report.id)] : []),
     renderEngagement(report.id, opinionsBar, renderReportCommentsSection(report.id, comments))
   );
 

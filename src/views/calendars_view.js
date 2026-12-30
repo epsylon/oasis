@@ -1,5 +1,5 @@
 const { div, h2, h4, p, section, button, form, a, span, br, hr, textarea, input, label, select, option, table, tr, td } = require("../server/node_modules/hyperaxe")
-const { renderStyledText } = require("../backend/renderStyledText")
+const { renderStyledText, placeLink } = require("../backend/renderStyledText")
 const { renderPublishAtField, clearnetItemHref, template, i18n, userLink, renderStateChip, renderLifespanChip, renderSpreadEditWarning, renderCardTop, renderEngagement, renderDocumentActions, renderInviteQrCard, renderSubscriptionBox, renderModuleStatsBy, moduleIsEmpty, contentDeleteAction, paged, renderDetailShare, RELATION_FILTERS, relationFilterLabel, renderCountChip, renderLayoutSwitch, renderLayoutItems, renderSearchButton , renderTribeBackRow, renderJoinQr } = require("./main_views")
 const { renderMapEmbed } = require("./maps_view")
 const { renderEncryptedChip, renderClearnetSelector, renderClearnetSwitch, renderTribeOriginChip, renderScopeChip } = require("./clearnet_view")
@@ -235,10 +235,7 @@ exports.calendarsView = async (calendars, filter, calendarToEdit, params) => {
   )
 }
 
-const renderEventLink = (eventId, title) => a({ href: `/events/${encodeURIComponent(eventId)}`, class: "internal-link" },
-  span({ class: "internal-link-kind" }, String(i18n.linkedEventLabel).toUpperCase()),
-  span({ class: "internal-link-id" }, title || "\u2014")
-)
+const renderEventLink = (eventId, title) => placeLink(`/events/${encodeURIComponent(eventId)}`, "events", title, eventId)
 
 exports.singleCalendarView = async (calendar, dates, notesByDate, params) => {
   const { month: monthStr, day: selectedDay } = params || {}

@@ -61,12 +61,14 @@ if (!fs.existsSync(configFilePath) && fs.existsSync(legacyConfigPath)) {
   try { writeConfigFile(fs.readFileSync(legacyConfigPath, 'utf8')); } catch (_) {}
 }
 
+const isMobileNode = (cfg) => process.env.OASIS_MOBILE === '1' || !!(cfg && cfg.themes && cfg.themes.current === 'OasisMobile');
+
 const defaultConfig = () => ({
   "themes": {
     "current": "Dark-SNH"
   },
   "ux": {
-    "current": "blocks"
+    "current": "os"
   },
   "modules": {
     "blogsMod": "on",
@@ -170,7 +172,7 @@ const readConfig = () => {
   if (typeof cfg.ux === 'string') cfg.ux = { current: cfg.ux };
   if (!cfg.ux || typeof cfg.ux !== 'object') cfg.ux = { current: 'blocks' };
   if (cfg.ux.current === 'menus') cfg.ux.current = 'blocks';
-  if (cfg.ux.current !== 'blocks' && cfg.ux.current !== 'ainav' && cfg.ux.current !== 'chats' && cfg.ux.current !== 'feed' && cfg.ux.current !== 'phone' && cfg.ux.current !== 'rooms') cfg.ux.current = 'blocks';
+  if (cfg.ux.current !== 'blocks' && cfg.ux.current !== 'ainav' && cfg.ux.current !== 'chats' && cfg.ux.current !== 'feed' && cfg.ux.current !== 'phone' && cfg.ux.current !== 'rooms' && cfg.ux.current !== 'os') cfg.ux.current = 'blocks';
   if (cfg.ux.current === 'ainav' && cfg.modules && cfg.modules.aiNavMod !== 'on') cfg.ux.current = 'blocks';
   if (cfg.ux.current === 'chats' && cfg.modules && cfg.modules.chatsMod !== 'on') cfg.ux.current = 'blocks';
   if (cfg.ux.current === 'phone' && cfg.modules && cfg.modules.phoneMod === 'off') cfg.ux.current = 'blocks';
@@ -193,6 +195,7 @@ const saveConfig = (newConfig) => {
 
 module.exports = {
   configFilePath,
+  isMobileNode,
   newAccountConfig,
   serverConfigFilePath,
   getConfig,

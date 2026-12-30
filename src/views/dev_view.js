@@ -1,12 +1,14 @@
-const { form, button, div, h2, p, section, input, a, span, strong, ul, li, table, thead, tbody, tr, td, th, pre, code, select, option } = require("../server/node_modules/hyperaxe")
-const { template, i18n, renderSearchButton } = require("./main_views")
+const { form, button, div, h2, p, section, input, a, span, strong, ul, li, table, thead, tbody, tr, td, th, pre, code, select, option, details, summary, textarea, br } = require("../server/node_modules/hyperaxe")
+const { template, i18n, renderSearchButton, renderCardByline, renderCountChip, renderStateChip, paged } = require("./main_views")
+const { renderStyledText, placeLink } = require("../backend/renderStyledText")
 
 const FILTERS = [
-  { key: "tree", href: "/dev", i18n: "devFilterFiles", fallback: "FILES" },
+  { key: "community", href: "/dev/community", i18n: "devFilterCommunity", fallback: "COMMUNITY" },
+  { key: "tree", href: "/dev/files", i18n: "devFilterFiles", fallback: "FILES" },
   { key: "map", href: "/dev/map", i18n: "devFilterModules", fallback: "MODULES" },
-  { key: "translations", href: "/dev?group=translations", i18n: "devFilterTranslations", fallback: "TRANSLATIONS" },
-  { key: "styles", href: "/dev?group=styles", i18n: "devFilterStyles", fallback: "STYLES" },
-  { key: "tests", href: "/dev?group=tests", i18n: "devFilterTests", fallback: "TESTS" }
+  { key: "translations", href: "/dev/files?group=translations", i18n: "devFilterTranslations", fallback: "TRANSLATIONS" },
+  { key: "styles", href: "/dev/files?group=styles", i18n: "devFilterStyles", fallback: "STYLES" },
+  { key: "tests", href: "/dev/files?group=tests", i18n: "devFilterTests", fallback: "TESTS" }
 ]
 
 const ICONS = {
@@ -38,21 +40,23 @@ const fmtSize = (bytes) => {
 const fmtCount = (n) => String(Number(n) || 0)
 
 const fileHref = (path, from) => `/dev/file?path=${encodeURIComponent(path)}${from ? `&from=${from}` : ""}`
-const dirHref = (path) => (path ? `/dev?path=${encodeURIComponent(path)}` : "/dev")
+const dirHref = (path) => (path ? `/dev/files?path=${encodeURIComponent(path)}` : "/dev/files")
+
+const renderTabs = (active) => div({ class: "filters" },
+  div({ class: "ui-toolbar ui-toolbar--filters dev-toolbar" },
+    FILTERS.map(f => a({
+      class: active === f.key ? "filter-btn active" : "filter-btn",
+      href: f.href
+    }, i18n[f.i18n] || f.fallback))
+  )
+)
 
 const renderHeader = (active) => [
   div({ class: "tags-header module-header-line" },
     h2(i18n.devTitle || "Developer"),
-    p(i18n.devDescription || "Explore the source code running on this node.")
+    p(i18n.devDescription || "Explore and modify the source code running on this node.")
   ),
-  div({ class: "filters" },
-    div({ class: "ui-toolbar ui-toolbar--filters dev-toolbar" },
-      FILTERS.map(f => a({
-        class: active === f.key ? "filter-btn active" : "filter-btn",
-        href: f.href
-      }, i18n[f.i18n] || f.fallback))
-    )
-  )
+  renderTabs(active)
 ]
 
 const groupLabel = (key) => {
@@ -62,7 +66,7 @@ const groupLabel = (key) => {
 
 const renderPathRow = (parents, currentIsFile, group) => (group
   ? div({ class: "dev-breadcrumb" },
-      a({ href: "/dev" }, i18n.devRoot || "root"),
+      a({ href: dirHref("") }, i18n.devRoot || "root"),
       span({ class: "dev-breadcrumb-sep" }, " / "),
       span({ class: "dev-breadcrumb-current" }, groupLabel(group)))
   : renderBreadcrumb(parents, currentIsFile))
@@ -82,7 +86,7 @@ const renderStats = (stats) => {
 }
 
 const renderBreadcrumb = (parents, currentIsFile) => div({ class: "dev-breadcrumb" },
-  a({ href: "/dev" }, i18n.devRoot || "root"),
+  a({ href: dirHref("") }, i18n.devRoot || "root"),
   (parents || []).map((seg, idx) => [
     span({ class: "dev-breadcrumb-sep" }, " / "),
     (currentIsFile && idx === parents.length - 1)
@@ -266,6 +270,187 @@ exports.devMapView = async (modules) => {
           )
         )
       )
+    )
+  )
+}
+
+const patchHref = (id) => `/dev/community/${encodeURIComponent(id)}`
+
+const patchChips = (patch) => [
+  patch.base ? renderStateChip("whole", null, `Oasis ${safeText(patch.base)}`, "kind") : null,
+  renderCountChip("📄", i18n.devStatsFiles, patch.files),
+  renderCountChip("+", null, patch.added, "vote-up"),
+  renderCountChip("−", null, patch.removed, "vote-down")
+]
+
+const renderPatchCard = (patch, viewer) => div({ class: patch.author === viewer ? "tribe-card own-content" : "tribe-card" },
+  div({ class: "card-header activity-card-header card-top" },
+    renderCardByline({ author: patch.author, date: patch.createdAt, chips: patchChips(patch) })
+  ),
+  div({ class: "tribe-card-body" },
+    div({ class: "shop-title-row" },
+      h2({ class: "tribe-card-title" }, a({ href: patchHref(patch.id) }, safeText(patch.title)))
+    )
+  )
+)
+
+const renderPatchTarget = (target) => (target
+  ? div({ class: "dev-patch-target" },
+      span({ class: "card-label" }, i18n.pmToLabel),
+      placeLink(target.href, target.kind, safeText(target.title), target.id)
+    )
+  : null)
+
+const renderPatchForm = (draft, target) => div({ class: "div-center dev-patch-form" },
+  form({ action: "/dev/community/create", method: "POST", enctype: "multipart/form-data" },
+    target ? input({ type: "hidden", name: "kind", value: target.kind }) : null,
+    target ? input({ type: "hidden", name: "ref", value: target.id }) : null,
+    renderPatchTarget(target),
+    span(i18n.devPatchFileLabel),
+    br(),
+    input({ type: "file", name: "patch", accept: ".patch,.diff,.txt", required: true }),
+    br(),
+    br(),
+    span(i18n.devPatchTitleLabel),
+    br(),
+    input({ type: "text", name: "title", maxlength: "100", required: true, value: safeText(draft && draft.title) }),
+    br(),
+    span(i18n.devPatchDescriptionLabel),
+    br(),
+    textarea({ name: "description", rows: "4" }, safeText(draft && draft.description)),
+    br(),
+    button({ type: "submit" }, i18n.devPatchUpload)
+  )
+)
+
+const renderPatchLines = (hunk) => {
+  let before = hunk.oldStart
+  let after = hunk.newStart
+  return [
+    tr({ class: "dev-code-row dev-patch-hunk" },
+      td({ class: "dev-code-num" }, ""),
+      td({ class: "dev-code-line" }, pre(code(safeText(hunk.header))))
+    ),
+    ...hunk.lines.filter(l => l[0] !== "\\").map(l => {
+      const kind = l[0] === "+" ? "add" : l[0] === "-" ? "del" : "ctx"
+      const num = kind === "del" ? before : after
+      if (kind !== "add") before++
+      if (kind !== "del") after++
+      return tr({ class: `dev-code-row dev-patch-${kind}` },
+        td({ class: "dev-code-num" }, String(num)),
+        td({ class: "dev-code-line" }, pre(code(safeText(l))))
+      )
+    })
+  ]
+}
+
+const renderPatchFile = (file) => details({ class: "dev-patch-file", open: true },
+  summary({ class: "dev-patch-file-head" },
+    span({ class: "dev-patch-file-name" }, safeText(file.path)),
+    span({ class: "dev-patch-count dev-patch-count-add" }, `+${fmtCount(file.added)}`),
+    span({ class: "dev-patch-count dev-patch-count-del" }, `−${fmtCount(file.removed)}`)
+  ),
+  file.hunks.length
+    ? div({ class: "dev-code" }, table({ class: "dev-code-table" }, tbody(file.hunks.map(renderPatchLines))))
+    : null
+)
+
+const patchFileHref = (file) => {
+  const line = file.hunks.length ? file.hunks[0].newStart : 1
+  return `${fileHref(file.path, Math.max(1, line - 20))}#L${line}`
+}
+
+exports.devCommunityView = async (patches, filter, params = {}) => {
+  const all = Array.isArray(patches) ? patches : []
+  const mine = all.filter(x => x.author === params.viewer)
+  const current = filter === "create" || filter === "mine" ? filter : "all"
+  const shown = current === "mine" ? mine : all
+  return template(
+    i18n.devTitle || "Developer",
+    section(
+      div({ class: "tags-header module-header-line" },
+        h2(i18n.devTitle),
+        p(i18n.devDescription)
+      ),
+      renderTabs("community"),
+      div({ class: "filters" },
+        form({ method: "GET", action: "/dev/community" },
+          all.length ? button({ type: "submit", name: "filter", value: "all", class: current === "all" ? "filter-btn active" : "filter-btn" }, String(i18n.all).toUpperCase()) : null,
+          mine.length ? button({ type: "submit", name: "filter", value: "mine", class: current === "mine" ? "filter-btn active" : "filter-btn" }, String(i18n.mine).toUpperCase()) : null,
+          button({ type: "submit", name: "filter", value: "create", class: "create-button" }, i18n.devPatchUpload)
+        )
+      )
+    ),
+    section(
+      current === "create"
+        ? renderPatchForm(params.draft, params.target)
+        : shown.length
+          ? div({ class: "jobs-grid" }, paged(shown).map(x => renderPatchCard(x, params.viewer)))
+          : div({ class: "no-content-box" }, p(i18n.devNoPatches))
+    )
+  )
+}
+
+const patchPrefill = (patch) => new URLSearchParams({
+  filter: "create",
+  title: safeText(patch.title).slice(0, 100),
+  description: `${i18n.devPatchContext}: ${patchHref(patch.id)}`
+}).toString()
+
+exports.renderPatchUploadButton = (kind, id) => form({ method: "GET", action: "/dev/community" },
+  input({ type: "hidden", name: "filter", value: "create" }),
+  input({ type: "hidden", name: "kind", value: kind }),
+  input({ type: "hidden", name: "ref", value: id }),
+  button({ type: "submit", class: "filter-btn" }, i18n.devPatchUpload)
+)
+
+exports.renderPatchesFor = (patches) => (Array.isArray(patches) && patches.length
+  ? div({ class: "job-section" },
+      h2({ class: "job-section-title" }, i18n.devPatches),
+      ul({ class: "dev-patch-list" },
+        patches.map(x => li({ class: "dev-patch-entry" },
+          a({ href: patchHref(x.id), class: "dev-patch-entry-title" }, safeText(x.title)),
+          renderCardByline({ author: x.author, date: x.createdAt, chips: patchChips(x) })
+        ))
+      )
+    )
+  : null)
+
+exports.devPatchView = async (patch, viewer) => {
+  const files = patch.diff ? patch.diff.files : []
+  return template(
+    patch.title,
+    section(
+      ...renderHeader("community"),
+      div({ class: "card-header activity-card-header card-top" },
+        renderCardByline({ author: patch.author, date: patch.createdAt, chips: patchChips(patch) })
+      ),
+      div({ class: "dev-file-head" }, h2({ class: "dev-patch-title" }, safeText(patch.title))),
+      renderPatchTarget(patch.target),
+      patch.description ? p({ class: "tribe-side-description" }, ...renderStyledText(patch.description)) : null,
+      div({ class: "dev-actions" },
+        patch.diff
+          ? a({ href: `/dev/community/patch/${encodeURIComponent(patch.id)}`, class: "tribe-action-btn" }, String(i18n.fileDownload).toUpperCase())
+          : null,
+        a({ href: `/reports?${patchPrefill(patch)}`, class: "tribe-action-btn" }, String(i18n.reportsCreateButton).toUpperCase()),
+        a({ href: `/tasks?${patchPrefill(patch)}`, class: "tribe-action-btn" }, String(i18n.devCreateTask).toUpperCase()),
+        patch.author === viewer
+          ? form({ method: "POST", action: `/dev/community/delete/${encodeURIComponent(patch.id)}` },
+              button({ type: "submit", class: "tribe-action-btn danger-btn" }, String(i18n.delete).toUpperCase()))
+          : null
+      ),
+      patch.diff
+        ? [
+            table({ class: "dev-table dev-patch-files" },
+              tbody(files.map(f => tr(
+                td(f.local ? a({ href: patchFileHref(f) }, safeText(f.path)) : safeText(f.path)),
+                td({ class: "dev-patch-count dev-patch-count-add" }, `+${fmtCount(f.added)}`),
+                td({ class: "dev-patch-count dev-patch-count-del" }, `−${fmtCount(f.removed)}`)
+              )))
+            ),
+            files.map(renderPatchFile)
+          ]
+        : p({ class: "dev-hint" }, i18n.contentNotAvailableYet)
     )
   )
 }

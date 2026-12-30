@@ -221,8 +221,8 @@ exports.tribesView = async (tribes, filter, tribeId, query = {}, allTribes = nul
     if (m === 'recent') return tribes.length > 0;
     return true;
   };
-  const filters = emptyMod ? null : div({ class: 'filters activity-filter-chips activity-toolbar-row' },
-    filter === 'gallery' || filter === 'create' || filter === 'edit' ? null : renderLayoutSwitch('tribe-mode-buttons'),
+  const filters = emptyMod || filter === 'create' || filter === 'edit' ? null : div({ class: 'filters activity-filter-chips activity-toolbar-row' },
+    filter === 'gallery' ? null : renderLayoutSwitch('tribe-mode-buttons'),
     renderModuleStatsBy(sorted, t => t.isAnonymous ? 'PRIVATE' : 'PUBLIC', [{ value: 'PUBLIC', label: i18n.tribePublic }, { value: 'PRIVATE', label: i18n.tribePrivate }]),
     form({ method: 'GET', action: '/tribes', class: 'filter-box' },
       input({ type: 'hidden', name: 'filter', value: filter }),
@@ -968,7 +968,7 @@ const renderTribeTaskCard = (tribe, t, member, returnTo) => {
       t.deadline ? p({ class: 'job-meta-line' }, `${i18n.tribeTaskDeadline}: ${t.deadline}`) : null,
       renderTribeReachControls(tribe, t, returnTo),
       assignRow ? div({ class: 'tribe-side-actions housing-status-row task-assign-row' }, ...assignRow) : null,
-      member && isMineItem(t) ? renderTaskStatusRow(t, returnTo, `${tribeUrl}/tasks/status/${encodeURIComponent(t.id)}`) : null,
+      member && (isMineItem(t) || (assigned && tribeStatusOf(t) !== 'CLOSED')) ? renderTaskStatusRow(t, returnTo, `${tribeUrl}/tasks/status/${encodeURIComponent(t.id)}`) : null,
       tribeEngagement(tribe, t, member, returnTo)
     ]
   });

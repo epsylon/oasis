@@ -873,12 +873,17 @@ function renderActionCards(actions, userId, allActions, spreadMap = new Map(), e
     }
 
     if (type === 'task') {
-      const { title, startTime, endTime } = content;
+      const { title, description, startTime, endTime, location } = content;
       const taskKey = action.id || action.key || '';
+      const when = [startTime, endTime].filter(Boolean).map(t => moment(t).format("YYYY/MM/DD HH:mm")).join(' → ');
       cardBody.push(
         div({ class: 'card-section task' },
-          cardTitleLink(title || taskKey, taskKey ? `/tasks/${encodeURIComponent(taskKey)}` : null),
-          startTime || endTime ? p({ class: 'post-text' }, [startTime ? moment(startTime).format("YYYY/MM/DD HH:mm") : '', endTime ? moment(endTime).format("YYYY/MM/DD HH:mm") : ''].filter(Boolean).join(' → ')) : ''
+          cardTitleRow(title || taskKey, taskKey ? `/tasks/${encodeURIComponent(taskKey)}` : null),
+          cardChipRow(
+            when ? renderCountChip('📅', null, when) : null,
+            location && String(location).trim() ? renderCountChip('📍', null, String(location)) : null
+          ),
+          description ? p({ class: 'tribe-card-description' }, ...renderStyledText(excerptText(description, 220))) : null
         )
       );
     }
@@ -1526,11 +1531,13 @@ function renderActionCards(actions, userId, allActions, spreadMap = new Map(), e
     }
 
     if (type === 'report') {
-      const { title } = content;
+      const { title, description } = content;
       const reportKey = action.id || action.key || '';
+      const summary = stripMediaMarkdown(description);
       cardBody.push(
         div({ class: 'card-section report' },
-          cardTitleLink(title || reportKey, reportKey ? `/reports/${encodeURIComponent(reportKey)}` : null)
+          cardTitleRow(title || reportKey, reportKey ? `/reports/${encodeURIComponent(reportKey)}` : null),
+          summary ? p({ class: 'tribe-card-description' }, ...renderStyledText(excerptText(summary, 220))) : null
         )
       );
     }
@@ -1891,13 +1898,14 @@ const favOptsFor = (type, id, extras = {}) => {
 };
 
 const commentOf = (action) => action && action.comment && action.comment.rootId ? action.comment : null;
+const PLACE_ONLY_TYPES = new Set(['campaignSignature', 'logisticsRating', 'schoolCertificate', 'larpDecree', 'devPatch', 'industryBuildUpdate', 'calendarNote']);
 
 function commentHref(comment, commentId) {
   const rootId = comment && comment.rootId;
   if (!rootId) return commentId ? `/thread/${encodeURIComponent(commentId)}` : '/activity';
   if (comment.rootType === 'forum') return `/forum/${encodeURIComponent(rootId)}${commentId ? `#${forumReplyAnchor(commentId)}` : ''}`;
   const tail = commentId ? `#${encodeURIComponent(commentId)}` : '';
-  const base = comment.rootType === 'post' ? `/blogs/${encodeURIComponent(rootId)}` : comment.rootType ? getViewDetailsAction(comment.rootType, { id: rootId }) : null;
+  const base = comment.rootType === 'post' ? `/blogs/${encodeURIComponent(rootId)}` : comment.rootType && !PLACE_ONLY_TYPES.has(comment.rootType) ? getViewDetailsAction(comment.rootType, { id: rootId }) : null;
   if (!base || base === '/activity') return `/thread/${encodeURIComponent(commentId || rootId)}`;
   if (base.includes('#')) return base;
   return `${base}${base.includes('?') ? '&' : '?'}comments=open${tail || '#comments-latest'}`;
@@ -1944,12 +1952,12 @@ function getViewDetailsAction(type, action) {
     case 'parliamentRevocation':    return `/parliament?filter=revocations`;
     case 'parliamentLaw':           return `/parliament?filter=laws`;
     case 'courtsCase':              return `/courts/cases/${encodeURIComponent(action.id)}`;
-    case 'courtsEvidence':          return `/courts?filter=actions`;
-    case 'courtsAnswer':            return `/courts?filter=actions`;
-    case 'courtsVerdict':           return `/courts?filter=actions`;
-    case 'courtsSettlement':        return `/courts?filter=actions`;
-    case 'courtsSettlementProposal':return `/courts?filter=actions`;
-    case 'courtsSettlementAccepted':return `/courts?filter=actions`;
+    case 'courtsEvidence':
+    case 'courtsAnswer':
+    case 'courtsVerdict':
+    case 'courtsSettlement':
+    case 'courtsSettlementProposal':
+    case 'courtsSettlementAccepted':return action.content?.caseId ? `/courts/cases/${encodeURIComponent(action.content.caseId)}` : `/courts?filter=actions`;
     case 'courtsNomination':        return `/courts?filter=judges`;
     case 'courtsNominationVote':    return `/courts?filter=judges`;
     case 'spread': {
@@ -1968,6 +1976,7 @@ function getViewDetailsAction(type, action) {
     case 'pixelia':    return `/pixelia`;
     case 'poll':       return `/polls/${id}`;
     case 'larpHousePost': return action.content?.house ? `/larp/${encodeURIComponent(action.content.house)}` : `/activity`;
+    case 'larpDecree': return action.content?.house ? `/larp/${encodeURIComponent(action.content.house)}` : '/larp';
     case 'tribe':      return `/tribe/${id}`;
     case 'curriculum': return `/inhabitant/${encodeURIComponent(action.author)}`;
     case 'karmaScore': return `/author/${encodeURIComponent(action.author)}`;
@@ -1996,20 +2005,24 @@ function getViewDetailsAction(type, action) {
     case 'chat':       return `/chats/${id}`;
     case 'chatMessage': return action.content?.chatId ? `/chats/${encodeURIComponent(action.content.chatId)}#${forumReplyAnchor(action.tipId || action.id || action.key)}` : '/chats';
     case 'padEntry':   return action.content?.padId ? `/pads/${encodeURIComponent(action.content.padId)}` : '/pads';
-    case 'feed-action': return action.content?.root ? `/feed/${encodeURIComponent(action.content.root)}` : '/feed';
+    case 'feed-action': return action.content?.root ? `/feed/${encodeURIComponent(action.content.root)}${action.content.action === 'comment' ? `#${id}` : ''}` : '/feed';
     case 'schoolLesson': return action.content?.courseId ? `/school/lesson/${encodeURIComponent(action.content.courseId)}/${id}` : '/school';
+    case 'schoolCertificate': return action.content?.courseId ? `/school/course/${encodeURIComponent(action.content.courseId)}` : '/school';
     case 'pad':        return `/pads/${id}`;
     case 'room':       return `/rooms/${id}`;
     case 'wikiPage':   return `/wiki/${id}`;
     case 'emergency':      return `/emergencies/${id}`;
     case 'emergencyUpdate': return action.content && action.content.target ? `/emergencies/${encodeURIComponent(action.content.target)}` : '/emergencies';
     case 'campaignUpdate': return action.content && action.content.target ? `/campaigns/${encodeURIComponent(action.content.target)}` : '/campaigns';
+    case 'campaignSignature': return action.content && action.content.target ? `/campaigns/${encodeURIComponent(action.content.target)}` : '/campaigns';
     case 'mailingList': return `/mailing/${id}`;
     case 'logisticsRoute': return `/logistics/${id}`;
+    case 'logisticsRating': return action.content?.target ? `/logistics/${encodeURIComponent(action.content.target)}` : '/logistics';
     case 'podcast': return `/podcasts/${id}`;
     case 'podcastEpisode': return `/podcasts/episode/${id}`;
     case 'campaign': return `/campaigns/${id}`;
     case 'calendar':   return `/calendars/${id}`;
+    case 'calendarNote': return action.content?.calendarId ? `/calendars/${encodeURIComponent(action.content.calendarId)}` : '/calendars';
     case 'housing':    return `/housing/${id}`;
     case 'job':        return `/jobs/${id}`;
     case 'project':    return `/projects/${id}`;
@@ -2018,7 +2031,9 @@ function getViewDetailsAction(type, action) {
     case 'industryBuild': return `/industry/build/${id}`;
     case 'industryBlueprint': return `/industry/blueprint/${id}`;
     case 'industryAllocation': return action.content?.target ? `/industry/build/${encodeURIComponent(action.content.target)}` : '/industry?filter=BUILDS';
+    case 'industryBuildUpdate': return action.content?.target ? `/industry/build/${encodeURIComponent(action.content.target)}` : '/industry?filter=BUILDS';
     case 'report':     return `/reports/${id}`;
+    case 'devPatch':   return `/dev/community/${id}`;
     case 'bankWallet': return `/wallet`;
     default:           return `/activity`;
   }
@@ -2026,6 +2041,7 @@ function getViewDetailsAction(type, action) {
 
 exports.getViewDetailsAction = getViewDetailsAction;
 exports.commentHref = commentHref;
+exports.PLACE_ONLY_TYPES = PLACE_ONLY_TYPES;
 exports.commentLabel = commentLabel;
 exports.rootTypeLabel = rootTypeLabel;
 

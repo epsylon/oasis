@@ -1,7 +1,7 @@
 const { form, button, div, h2, p, section, input, label, br, a, span, table, thead, tbody, tr, th, td, textarea, select, option, ul, li, img } = require('../server/node_modules/hyperaxe');
 const RAW_HTML = Symbol.for('oasis.rawHtml');
 const moment = require("../server/node_modules/moment");
-const { template, i18n, userLink, paged, renderEngagement, renderCardTop, hereAt } = require('./main_views');
+const { template, i18n, userLink, paged, renderEngagement, renderCardTop, hereAt, forumReplyAnchor } = require('./main_views');
 const { renderScopeChip } = require('./clearnet_view');
 const { renderStyledText } = require('../backend/renderStyledText');
 const { renderCommentsSection } = require('./comments_view');
@@ -488,7 +488,7 @@ const ProposalsList = (proposals, comments = null) => {
       ? (i18n.parliamentProposalOnTrackYes || 'THRESHOLD REACHED')
       : (i18n.parliamentProposalOnTrackNo || 'BELOW THRESHOLD');
     return div(
-      { class: 'card' },
+      { class: 'card', id: forumReplyAnchor(pItem.id) },
       parliamentTop(pItem, '/parliament?filter=proposals'),
       div(
         { class: 'card-field' },
@@ -608,7 +608,7 @@ const RevocationsList = (revocations) => {
       ? (i18n.parliamentProposalOnTrackYes || 'THRESHOLD REACHED')
       : (i18n.parliamentProposalOnTrackNo || 'BELOW THRESHOLD');
     return div(
-      { class: 'card' },
+      { class: 'card', id: forumReplyAnchor(pItem.id) },
       parliamentTop(pItem, '/parliament?filter=revocations'),
       div(
         { class: 'card-field' },
@@ -728,7 +728,7 @@ const LawsList = (laws, comments = null) => {
     const needed = reqVotes(l.method, total);
     const showMetricsFlag = showVoteMetrics(l.method);
     return div(
-      { class: 'card' },
+      { class: 'card', id: forumReplyAnchor(l.id) },
       parliamentTop(l, '/parliament?filter=laws', l.enactedAt),
       l.houseKey
         ? div({ class: 'card-field' }, span({ class: 'card-label' }, (i18n.parliamentLawHouse + ': ').toUpperCase()), span({ class: 'card-value' }, a({ href: `/larp/${encodeURIComponent(l.houseKey)}` }, l.houseName || l.houseKey)))

@@ -197,13 +197,14 @@ const settingsView = (params) => {
             const chatsEnabled = currentConfig.modules && currentConfig.modules.chatsMod === 'on';
             const phoneEnabled = !!(currentConfig.modules && currentConfig.modules.phoneMod !== 'off');
             const roomsEnabled = !!(currentConfig.modules && currentConfig.modules.roomsMod !== 'off');
-            const cur = currentConfig.ux?.current === "ainav" ? "ainav" : currentConfig.ux?.current === "chats" ? "chats" : currentConfig.ux?.current === "feed" ? "feed" : currentConfig.ux?.current === "phone" ? "phone" : currentConfig.ux?.current === "rooms" ? "rooms" : "blocks";
+            const cur = currentConfig.ux?.current === "ainav" ? "ainav" : currentConfig.ux?.current === "chats" ? "chats" : currentConfig.ux?.current === "feed" ? "feed" : currentConfig.ux?.current === "phone" ? "phone" : currentConfig.ux?.current === "rooms" ? "rooms" : currentConfig.ux?.current === "os" ? "os" : "blocks";
             const uxCard = (value, title, image) => label({ class: "welcome-ux-option" },
               input({ type: "radio", name: "ux", value, ...(cur === value ? { checked: true } : {}) }),
               img({ src: image, class: "welcome-ux-shot", alt: title }),
               span({ class: "welcome-ux-label" }, title)
             );
             return div({ class: "welcome-ux-grid" },
+              uxCard("os", i18n.uxModeOS, "/assets/images/ux-os.png"),
               uxCard("blocks", i18n.uxModeMenus || "Blocks", "/assets/images/ux-blocks.png"),
               aiNavEnabled ? uxCard("ainav", i18n.uxModeAINav || "AI", "/assets/images/ux-ainav.png") : null,
               chatsEnabled ? uxCard("chats", i18n.uxModeChats || "Conversations", "/assets/images/ux-chats.png") : null,

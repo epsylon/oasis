@@ -99,14 +99,22 @@ const EMAIL_RE = /\b[A-Za-z0-9][A-Za-z0-9._%+-]{0,63}@(?:[A-Za-z0-9-]{1,63}\.)+[
 const HASHTAG_RE = new RegExp(`#[${WORD_CHARS}]{1,32}(?![${WORD_CHARS}])`, 'g');
 const URL_TAIL_RE = /[.,;:!?»"')\]}>]+$/;
 const SELF_HOST_RE = /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:[/?#]|$)/i;
-const INTERNAL_PATHS = [
-  'activity','agenda','ai','audios','author','backup','banking','blockexplorer','blogs','bookmarks','calendars','campaigns','changelog',
-  'chats','cipher','courts','cv','data','dev','documents','emergencies','events','favorites','feed','fediverse','files','forum','games','graphos',
-  'hashtag','housing','images','industry','inbox','inhabitant','inhabitants','invites','jobs','larp','logistics','logs','mailing',
-  'maps','market','melody','mentions','modules','multiverse','opinions','pads','parliament','rooms','peers','phone','pixelia','pm',
-  'podcasts','polls','profile','projects','publish','reports','school','search','settings','shops',
-  'stats','tags','tasks','thread','torrents','transfers','trending','tribes','tribe','videos','votes','wallet','wiki'
-];
+const INTERNAL_PLACES = {
+  activity: 'activityTitle', agenda: 'agendaTitle', ai: 'ai', audios: 'audiosLabel', author: 'inhabitantsLabel', backup: 'backupTitle', banking: 'bankingTitle',
+  blockexplorer: 'blockchain', blogs: 'blogTitle', bookmarks: 'bookmarksLabel', calendars: 'calendarsTitle', campaigns: 'campaignsTitle', changelog: 'changelogTitle',
+  chats: 'chatsTitle', cipher: 'cipher', courts: 'courtsTitle', cv: 'cvTitle', data: 'dataTitle', dev: 'developer', documents: 'docsLabel', emergencies: 'emergenciesTitle',
+  events: 'eventsLabel', favorites: 'favoritesTitle', feed: 'feedTitle', fediverse: 'fediverseTimeline', files: 'filesLabel', forum: 'forumTitle', games: 'gamesTitle',
+  graphos: 'graphos', hashtag: 'tagsLabel', housing: 'housingTitle', images: 'imagesLabel', industry: 'industryTitle', inbox: 'inbox', inhabitant: 'inhabitantsLabel',
+  inhabitants: 'inhabitantsLabel', invites: 'invites', jobs: 'jobsTitle', larp: 'larpTitle', logistics: 'logisticsTitle', logs: 'logsTitle', mailing: 'mailingTitle',
+  maps: 'mapsLabel', market: 'marketTitle', melody: 'melodyTitle', mentions: 'mentions', modules: 'modules', multiverse: 'multiverse', opinions: 'opinionsTitle',
+  pads: 'padsTitle', parliament: 'parliamentTitle', rooms: 'roomsTitle', peers: 'peers', phone: 'phoneTitle', pixelia: 'pixeliaTitle', pm: 'private', podcasts: 'podcastsTitle',
+  polls: 'pollsTitle', profile: 'profile', projects: 'projectsTitle', publish: 'publish', reports: 'reportsTitle', school: 'schoolTitle', search: 'searchTitle',
+  settings: 'settings', shops: 'shopsTitle', stats: 'statistics', tags: 'tagsLabel', tasks: 'tasksTitle', thread: 'threads', torrents: 'torrentsLabel', transfers: 'transfersTitle',
+  trending: 'trendingLabel', tribes: 'tribesTitle', tribe: 'tribesTitle', videos: 'videosLabel', votes: 'votationsTitle', wallet: 'wallet', wiki: 'wikiTitle',
+};
+const INTERNAL_PATHS = Object.keys(INTERNAL_PLACES);
+const NAMED_PLACES = new Set(['wiki', 'hashtag']);
+const ASKED_PARAMS = ['query', 'q', 'search', 'path'];
 const INTERNAL_PATH_SET = new Set(INTERNAL_PATHS);
 const SSB_ID_RE = /^(?:%[A-Za-z0-9+/=]{20,}\.sha256|@[A-Za-z0-9+/=]{20,}\.ed25519|&[A-Za-z0-9+/=]{20,}\.sha256)$/;
 const INTERNAL_PATH_RE = /(^|[\s(\[])(\/([A-Za-z][A-Za-z0-9-]*)(?:[/?#][^\s<>"'`]*)?)/g;
@@ -156,12 +164,25 @@ const placeTitle = (id) => {
   if (!value.startsWith('%')) return '';
   try { return require('../models/typed_log').titleOf(value) || ''; } catch (_) { return ''; }
 };
+const placeName = (kind) => {
+  const key = INTERNAL_PLACES[String(kind || '').toLowerCase()];
+  return String((key && getI18n()[key]) || kind || '').toUpperCase();
+};
+const placeLink = (href, kind, title, id) => a({ href, class: 'internal-link', ...(title ? { title } : {}) },
+  span({ class: 'internal-link-kind' }, placeName(kind)),
+  title ? span({ class: 'internal-link-title' }, title) : id ? span({ class: 'internal-link-id' }, shortInternalId(id)) : null
+);
+const askedIn = (href) => {
+  const at = String(href).indexOf('?');
+  if (at < 0) return '';
+  const params = new URLSearchParams(String(href).slice(at + 1).split('#')[0]);
+  return String(ASKED_PARAMS.map(name => params.get(name)).find(v => v && v.trim()) || '').trim();
+};
 const internalLink = (href, kind, id) => {
-  const title = placeTitle(id);
-  return a({ href, class: 'internal-link' },
-    span({ class: 'internal-link-kind' }, String(kind).toUpperCase()),
-    title ? span({ class: 'internal-link-title' }, title) : id ? span({ class: 'internal-link-id' }, shortInternalId(id)) : null
-  );
+  const value = String(id || '');
+  if (SSB_ID_RE.test(value)) return placeLink(href, kind, placeTitle(value), value);
+  const named = value && NAMED_PLACES.has(kind) ? (kind === 'hashtag' ? `#${value}` : value) : '';
+  return placeLink(href, kind, named || askedIn(href));
 };
 
 const mentionLabel = (feedId, name) => {
@@ -484,4 +505,4 @@ function richTextarea(attrs, ...children) {
   return [renderFormatBar(), textarea(attrs, ...children)];
 }
 
-module.exports = { resolveBareMention, maskMentions, excerptText, BARE_MENTION_RE, HASHTAG_RE, renderStyledText, renderStyledHtml, renderTextPreview, plainText, escapeHtml, safeExternalHref, renderFormatBar, richTextarea, setMentionResolver, internalPathOf, INTERNAL_PATHS };
+module.exports = { resolveBareMention, maskMentions, excerptText, BARE_MENTION_RE, HASHTAG_RE, renderStyledText, renderStyledHtml, renderTextPreview, plainText, escapeHtml, safeExternalHref, renderFormatBar, richTextarea, setMentionResolver, internalPathOf, INTERNAL_PATHS, INTERNAL_PLACES, placeName, placeLink };

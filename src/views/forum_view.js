@@ -7,7 +7,7 @@ const moment = require("../server/node_modules/moment");
 const { renderPublishAtField, template, i18n, userLink, renderSpreadButton, renderLifespanChip, renderContentActions, renderCardTop, renderCardByline, renderDetailShare, renderEngagement, renderInviteQrCard, renderStateChip, renderSubscriptionBox, renderModuleStats, moduleIsEmpty, paged, forumReplyAnchor, hasRelation, hereAt, renderCountChip, asChip, renderLayoutSwitch, renderLayoutItems, layoutExcerpt, renderSearchButton, renderListTitle, listItemClass, renderJoinQr, herePath, userLinkLabel } = require('./main_views');
 const { renderEncryptedChip: renderForumEncryptedChip, renderTribeOriginChip, renderScopeChip } = require('./clearnet_view');
 const { config } = require('../server/SSB_server.js');
-const { renderStyledText, renderStyledHtml, renderTextPreview, internalPathOf } = require('../backend/renderStyledText');
+const { renderStyledText, renderStyledHtml, renderTextPreview, internalPathOf, placeName } = require('../backend/renderStyledText');
 const { titleOf } = require('../models/typed_log');
 const { sanitizeHtml } = require('../backend/sanitizeHtml');
 const { TEXT_CAP } = require('../backend/long_text');
@@ -165,7 +165,7 @@ const whoLabel = (feedId) => {
 const OWN_URL_RE = /\bhttps?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(\/[^\s<>"'`]*)/gi;
 const placeLabel = (url, path) => {
   const place = internalPathOf(path);
-  return place ? `${place.kind.toUpperCase()} ${titleOf(place.id) || ''}`.trim() : url;
+  return place ? `${placeName(place.kind)} ${titleOf(place.id) || ''}`.trim() : url;
 };
 const quoteOf = (text) => renderTextPreview(String(text || '').replace(OWN_URL_RE, placeLabel), 90);
 
@@ -232,7 +232,10 @@ const renderTopics = (nodes, forumId) =>
     .map(({ head, replies }) => div({ class: 'forum-topic' },
       hasText(head) ? renderForumMessage(head, forumId) : null,
       replies.length
-        ? div({ class: 'forum-replies' }, ...replies.map(r => renderForumMessage(r.msg, forumId, r.replyTo === head ? null : r.replyTo)))
+        ? details({ class: 'forum-replies-fold', open: true },
+            summary({ class: 'forum-replies-toggle' }, `${i18n.tribeForumReplies} (${replies.length})`),
+            div({ class: 'forum-replies' }, ...replies.map(r => renderForumMessage(r.msg, forumId, r.replyTo === head ? null : r.replyTo)))
+          )
         : null
     ));
 

@@ -1,11 +1,12 @@
 const { div, h2, p, section, button, form, input, select, option, a, br, textarea, label, span, table, tr, td, video } = require("../server/node_modules/hyperaxe");
 const { renderCommentsSection: renderSharedCommentsSection } = require("./comments_view");
 const moment = require("../server/node_modules/moment");
-const { renderPublishAtField, renderMentionsFilter, template, i18n, renderOpinionsVoting, renderEngagement, userLink, renderStateChip, renderLifespanChip, renderEcoTax, renderSpreadEditWarning, renderCardTop, renderCardByline, renderDocumentActions, renderModuleStatsBy, moduleIsEmpty, contentDeleteAction, paged, renderEditedChip, renderDetailShare, hasRelation, renderRelationFilters, renderCountChip, renderLayoutSwitch, renderLayoutItems, layoutExcerpt, renderSearchButton, renderJoinQr } = require("./main_views");
+const { renderPublishAtField, renderMentionsFilter, template, i18n, renderOpinionsVoting, renderEngagement, userLink, renderStateChip, renderLifespanChip, renderEcoTax, renderSpreadEditWarning, renderCardTop, renderCardByline, renderDocumentActions, renderPadCreateButton, renderModuleStatsBy, moduleIsEmpty, contentDeleteAction, paged, renderEditedChip, renderDetailShare, hasRelation, renderRelationFilters, renderCountChip, renderLayoutSwitch, renderLayoutItems, layoutExcerpt, renderSearchButton, renderJoinQr } = require("./main_views");
 const { renderPhotoGallery, renderGalleryFields, imagesOf, renderZoomableImage } = require("./gallery_view");
 const { renderTribeOriginChip, renderScopeChip } = require("./clearnet_view");
 const { config } = require("../server/SSB_server.js");
 const { renderStyledText } = require("../backend/renderStyledText");
+const { renderPatchesFor, renderPatchUploadButton } = require("./dev_view");
 
 const renderTaskMediaBlob = (value, attrs = {}) => {
   if (!value) return null;
@@ -407,7 +408,7 @@ exports.singleTaskView = async (task, filter, comments = [], params = {}) => {
     ),
     !task.tribeId ? renderJoinQr('tasks', task.id) : null,
     tagsNode,
-    isAuthor ? renderTaskStatusRow(task, returnToSelf) : null
+    isAuthor || (isAssignedToMe && normalizeStatus(task.status) !== "CLOSED") ? renderTaskStatusRow(task, returnToSelf) : null
   );
 
   const returnToOpinions = `/tasks/${encodeURIComponent(task.id)}?filter=${encodeURIComponent(currentFilter)}`;
@@ -425,7 +426,8 @@ exports.singleTaskView = async (task, filter, comments = [], params = {}) => {
     assignNode ? div({ class: "tribe-side-actions detail-action-row task-assign-row" }, ...assignNode) : null,
     assigneesListNode,
     sideActions.length ? div({ class: "tribe-side-actions" }, ...sideActions) : null,
-    renderDocumentActions('tasks', task.id),
+    renderPatchesFor(params.patches),
+    renderDocumentActions('tasks', task.id, [renderPadCreateButton(task.title)].filter(Boolean), params.patches ? [renderPatchUploadButton('tasks', task.id)] : []),
     renderEngagement(task.id, opinionsBar, renderTaskCommentsSection(task.id, comments, currentFilter))
   );
 

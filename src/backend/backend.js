@@ -1863,7 +1863,7 @@ const refreshInboxCount = async (messagesOpt) => {
   const muted = pmModel.mutedBots(getConfig());
   const unread = filtered.filter(isToUser).filter(m => !read.has(String(m.key)) && !archived.has(String(m.key)));
   const notif = unread.filter(m => { const b = pmModel.botOf(m.value.content); return b && !muted.has(b); });
-  const pms = unread.filter(m => !pmModel.botOf(m.value.content));
+  const pms = unread.filter(m => !pmModel.botOf(m.value.content) && m.value.author !== userId);
   sharedState.setInboxPmCount(pms.length);
   sharedState.setInboxNotifCount(notif.length);
   sharedState.setInboxCount(pms.length + notif.length);
@@ -2191,6 +2191,36 @@ const pmPolicy = require('./pm_policy');
 const backupModel = require('../models/backup_model')({ cooler });
 const blobCacheModel = require('../models/blobcache_model')({ cooler });
 const devModel = require('../models/dev_model');
+const devPatches = devModel.patches({ cooler });
+const devPatchTarget = async (kind, id) => {
+  const def = devModel.PATCH_REF_KINDS.includes(kind) ? OPEN_TARGETS[kind] : null;
+  if (!def || !isMsgKey(id)) return null;
+  try {
+    const item = await def.get(id);
+    return { kind, id: item.rootId || item.id, title: item.title || '', author: item.author, href: def.href(item.id) };
+  } catch (_) { return null; }
+};
+const devPatchesFor = async (ctx, item) => {
+  if (!isLoopbackRequest(ctx) || !checkMod(ctx, 'devMod')) return null;
+  try { return (await dropHidden(await devPatches.list())).filter(x => x.ref === (item.rootId || item.id)); } catch (_) { return []; }
+};
+const devPatchLink = (patch) => `[${patch.title}](/dev/community/${encodeURIComponent(patch.id)})`;
+const notifyPatchUploaded = async (patch, target) => {
+  const me = getViewerId();
+  const request = target ? `[${target.title || target.kind}](${target.href})` : '';
+  if (target && target.author && target.author !== me) return notifyBot('DEV_PATCH', [target.author], `${await actorLink(me)} has uploaded a patch for ${request}: ${devPatchLink(patch)}`);
+  return notifyBot('DEV_PATCH_SENT', [me], request ? `${devPatchLink(patch)} → ${request}` : devPatchLink(patch));
+};
+const DEV_PATCH_LINK_RE = /\/dev\/community\/(%25[A-Za-z0-9%]+\.sha256|%[A-Za-z0-9+/]{43}=?\.sha256)/g;
+const notifyPatchAuthors = async (subject, text, itemLink) => {
+  const linked = new Set(Array.from(String(text || '').matchAll(DEV_PATCH_LINK_RE), m => { try { return decodeURIComponent(m[1]); } catch (_) { return m[1]; } }));
+  if (!linked.size) return;
+  const me = getViewerId();
+  const verb = subject === 'DEV_PATCH_TASK' ? 'created a task' : 'opened a report';
+  for (const patch of (await devPatches.list()).filter(x => linked.has(x.id) && x.author !== me)) {
+    await notifyBot(subject, [patch.author], `${await actorLink(me)} has ${verb} about your patch ${devPatchLink(patch)}: ${itemLink}`);
+  }
+};
 const walletModel = require('../models/wallet_model')
 const pmModel = require('../models/pm_model')({ cooler, isPublic: config.public });
 const recentBotNotices = new Map();
@@ -3680,7 +3710,7 @@ const inhabitantCardDetails = async (users) => {
 };
 const commentLocationHref = async (id) => {
   const at = await commentsModel.locate(id).catch(() => null);
-  if (!at || !at.rootType) return null;
+  if (!at || !at.rootType || require('../views/activity_view').PLACE_ONLY_TYPES.has(at.rootType)) return null;
   if (at.rootType === 'forum' && at.commentId) return `/forum/${encodeURIComponent(at.rootId)}#${require('../views/main_views').forumReplyAnchor(at.commentId)}`;
   if (at.rootType === 'forum' && !(at.content && at.content.root)) return `/forum/${encodeURIComponent(at.rootId)}`;
   const base = require('../views/activity_view').getViewDetailsAction(at.rootType, { id: at.rootId, author: at.author, content: at.content || {} });
@@ -4346,6 +4376,8 @@ const qf = (ctx, def = 'all') => ctx.query.filter || def;
 const LIST_LAYOUTS = ['cards', 'grid', 'list'];
 const LIST_LAYOUTS_PATH = stateFilePath('list-layouts.json');
 const lastPage = require('./last_page')({ file: stateFilePath('last-page.json') });
+sharedState.setOsApps(config.public ? [] : lastPage.apps());
+sharedState.setOsUses(config.public ? {} : lastPage.uses());
 let savedLayout = (() => { try { const v = JSON.parse(fs.readFileSync(LIST_LAYOUTS_PATH, 'utf8')); return v && LIST_LAYOUTS.includes(v.current) ? v.current : 'cards'; } catch (_) { return 'cards'; } })();
 const CARDS_ONLY_PAGES = new Set(['profile', 'author']);
 const listLayoutOf = (ctx) => {
@@ -5240,7 +5272,7 @@ const { voteView } = require("../views/vote_view");
 const { bookmarkView, singleBookmarkView } = require("../views/bookmark_view");
 const { feedView, feedCreateView, singleFeedView } = require("../views/feed_view");
 const { backupView } = require("../views/backup_view");
-const { devTreeView, devFileView, devSearchView, devMapView } = require("../views/dev_view");
+const { devTreeView, devFileView, devSearchView, devMapView, devCommunityView, devPatchView } = require("../views/dev_view");
 const { welcomeView } = require("../views/welcome_view");
 const { opinionsView } = require("../views/opinions_view");
 const { peersView } = require("../views/peers_view");
@@ -5586,8 +5618,25 @@ router
       ctx.redirect("/rooms");
       return;
     }
+    if (currentConfig.ux?.current === "os" && !config.public) {
+      ctx.redirect("/desktop");
+      return;
+    }
     const homePage = /^[a-z0-9-]+$/i.test(String(currentConfig.homePage || "")) ? currentConfig.homePage : "activity";
     ctx.redirect(`/${homePage}`);
+  })
+  .get("/desktop", async (ctx) => {
+    if (config.public || getConfig().ux?.current !== "os") { ctx.redirect("/"); return; }
+    ctx.body = require("../views/main_views").desktopView({ folder: String(ctx.query.folder || "") });
+  })
+  .post("/desktop/close", koaBody(), async (ctx) => {
+    const app = String((ctx.request.body || {}).app || "");
+    if (isLoopbackRequest(ctx)) {
+      lastPage.closeApp(app);
+      sharedState.setOsApps(lastPage.apps());
+    }
+    const back = refererPath(ctx.request.header.referer, ctx.host);
+    ctx.redirect(back && require("../views/main_views").osTaskKey(back.split(/[?#]/)[0]) !== app ? back : "/desktop");
   })
   .get("/robots.txt", (ctx) => {
     ctx.type = 'text/plain';
@@ -7368,7 +7417,7 @@ router
     await enrichMsgSize([report]);
     await enrichItemLifetime(report);
     const singleCensus = await markRelations(await censusOf('reports', () => reportsModel.listAll()).catch(() => []));
-    ctx.body = await singleReportView(await withFavorite(withCount(report, comments), 'reports'), filter, comments, { censusList: singleCensus, spreads: await spreadForCard(report.id).catch(() => null), subscription: await subscriptionStateFor(report.rootId || report.id, report.author).catch(() => null) });
+    ctx.body = await singleReportView(await withFavorite(withCount(report, comments), 'reports'), filter, comments, { censusList: singleCensus, spreads: await spreadForCard(report.id).catch(() => null), subscription: await subscriptionStateFor(report.rootId || report.id, report.author).catch(() => null), patches: await devPatchesFor(ctx, report) });
   })
   .get('/trending', async (ctx) => {
     const filter = qf(ctx, 'TOP');
@@ -9817,7 +9866,7 @@ router
     const chatsEnabled = cfg.modules && cfg.modules.chatsMod === 'on';
     const phoneEnabled = !!(cfg.modules && cfg.modules.phoneMod !== 'off');
     const roomsEnabled = !!(cfg.modules && cfg.modules.roomsMod !== 'off');
-    const next = (v === 'ainav' && aiNavEnabled) ? 'ainav' : (v === 'chats' && chatsEnabled) ? 'chats' : v === 'feed' ? 'feed' : (v === 'phone' && phoneEnabled) ? 'phone' : (v === 'rooms' && roomsEnabled) ? 'rooms' : 'blocks';
+    const next = (v === 'ainav' && aiNavEnabled) ? 'ainav' : (v === 'chats' && chatsEnabled) ? 'chats' : v === 'feed' ? 'feed' : (v === 'phone' && phoneEnabled) ? 'phone' : (v === 'rooms' && roomsEnabled) ? 'rooms' : v === 'os' ? 'os' : 'blocks';
     cfg.ux = { ...(cfg.ux && typeof cfg.ux === 'object' ? cfg.ux : {}), current: next };
     saveConfig(cfg);
     try { onboardingModel.markStep('ux'); } catch (_) {}
@@ -9926,18 +9975,23 @@ router
   .get('/dev', async (ctx) => {
     if (!isLoopbackRequest(ctx)) { ctx.status = 403; ctx.body = ''; return; }
     if (!checkMod(ctx, 'devMod')) { ctx.redirect('/modules'); return; }
+    ctx.redirect(ctx.query.path || ctx.query.group ? `/dev/files?${ctx.querystring}` : '/dev/community');
+  })
+  .get('/dev/files', async (ctx) => {
+    if (!isLoopbackRequest(ctx)) { ctx.status = 403; ctx.body = ''; return; }
+    if (!checkMod(ctx, 'devMod')) { ctx.redirect('/modules'); return; }
     try {
       const group = String(ctx.query.group || '');
       const tree = group ? devModel.listGroup(group) : devModel.listTree(ctx.query.path || '');
       ctx.body = await devTreeView(tree, devModel.projectStats());
-    } catch (_) { ctx.redirect('/dev'); }
+    } catch (_) { ctx.redirect('/dev/files'); }
   })
   .get('/dev/file', async (ctx) => {
     if (!isLoopbackRequest(ctx)) { ctx.status = 403; ctx.body = ''; return; }
     if (!checkMod(ctx, 'devMod')) { ctx.redirect('/modules'); return; }
     try {
       ctx.body = await devFileView(devModel.readFile(ctx.query.path || '', { from: ctx.query.from }));
-    } catch (_) { ctx.redirect('/dev'); }
+    } catch (_) { ctx.redirect('/dev/files'); }
   })
   .get('/dev/raw', async (ctx) => {
     if (!isLoopbackRequest(ctx)) { ctx.status = 403; ctx.body = ''; return; }
@@ -9946,7 +10000,7 @@ router
       const file = devModel.rawFile(ctx.query.path || '');
       ctx.set('Content-Type', 'text/plain; charset=utf-8');
       ctx.body = file.content;
-    } catch (_) { ctx.redirect('/dev'); }
+    } catch (_) { ctx.redirect('/dev/files'); }
   })
   .get('/dev/search', async (ctx) => {
     if (!isLoopbackRequest(ctx)) { ctx.status = 403; ctx.body = ''; return; }
@@ -9954,14 +10008,40 @@ router
     const ext = String(ctx.query.ext || '');
     try {
       ctx.body = await devSearchView(devModel.searchCode(ctx.query.q || '', { ext }), ext);
-    } catch (_) { ctx.redirect('/dev'); }
+    } catch (_) { ctx.redirect('/dev/files'); }
   })
   .get('/dev/map', async (ctx) => {
     if (!isLoopbackRequest(ctx)) { ctx.status = 403; ctx.body = ''; return; }
     if (!checkMod(ctx, 'devMod')) { ctx.redirect('/modules'); return; }
     try {
       ctx.body = await devMapView(devModel.moduleMap());
-    } catch (_) { ctx.redirect('/dev'); }
+    } catch (_) { ctx.redirect('/dev/files'); }
+  })
+  .get('/dev/community', async (ctx) => {
+    if (!isLoopbackRequest(ctx)) { ctx.status = 403; ctx.body = ''; return; }
+    if (!checkMod(ctx, 'devMod')) { ctx.redirect('/modules'); return; }
+    const patches = await dropHidden(await devPatches.list());
+    await warmAuthorNames(patches);
+    ctx.body = await devCommunityView(patches, qf(ctx), { viewer: getViewerId(), target: await devPatchTarget(String(ctx.query.kind || ''), String(ctx.query.ref || '')) });
+  })
+  .get('/dev/community/patch/:id', async (ctx) => {
+    if (!isLoopbackRequest(ctx)) { ctx.status = 403; ctx.body = ''; return; }
+    if (!checkMod(ctx, 'devMod')) { ctx.redirect('/modules'); return; }
+    try {
+      const file = devPatches.fileOf(await devPatches.get(ctx.params.id));
+      ctx.set('Content-Type', 'text/plain; charset=utf-8');
+      ctx.set('Content-Disposition', `attachment; filename="${file.name}"`);
+      ctx.body = file.content;
+    } catch (_) { ctx.redirect('/dev/community'); }
+  })
+  .get('/dev/community/:id', async (ctx) => {
+    if (!isLoopbackRequest(ctx)) { ctx.status = 403; ctx.body = ''; return; }
+    if (!checkMod(ctx, 'devMod')) { ctx.redirect('/modules'); return; }
+    try {
+      const patch = await devPatches.get(ctx.params.id);
+      await warmAuthorNames([patch]);
+      ctx.body = await devPatchView({ ...patch, target: patch.ref ? await devPatchTarget(patch.refKind, patch.ref) : null }, getViewerId());
+    } catch (_) { ctx.redirect('/dev/community'); }
   })
   .get('/bookmarks', async (ctx) => {
     if (!checkMod(ctx, 'bookmarksMod')) return ctx.redirect('/modules');
@@ -10024,7 +10104,7 @@ router
     await enrichMsgSize([task]);
     await enrichItemLifetime(task);
     const singleCensus = await markRelations(await censusOf('tasks', () => tasksModel.listAll()).catch(() => []));
-    ctx.body = await singleTaskView(await withFavorite(withCount(task, comments), 'tasks'), filter, comments, { censusList: singleCensus, spreads: await spreadForCard(task.id).catch(() => null), subscription: await subscriptionStateFor(task.rootId || task.id, task.author).catch(() => null) });
+    ctx.body = await singleTaskView(await withFavorite(withCount(task, comments), 'tasks'), filter, comments, { censusList: singleCensus, spreads: await spreadForCard(task.id).catch(() => null), subscription: await subscriptionStateFor(task.rootId || task.id, task.author).catch(() => null), patches: await devPatchesFor(ctx, task) });
   })
   .get('/events', async (ctx) => {
     if (!checkMod(ctx, 'eventsMod')) { ctx.redirect('/modules'); return; }
@@ -11185,10 +11265,10 @@ router
       : (await censusOf('pads', () => padsModel.listAll({ filter: 'all', viewerId: uid })).catch(() => []))
           .filter(p2 => !p2.tribeId).map(p2 => ({ ...p2, isFavorite: fav.has(String(p2.rootId)) }));
     const padModesAvail = padModesFromCensus(await markRelations(padCensus), uid);
-    const pageItems = await renderedPage(async () => padsView(enriched, filter, null, { q, ...(tribeId ? { tribeId } : {}), spreadMap: new Map(), modesAvail: padModesAvail }));
+    const pageItems = await renderedPage(async () => padsView(enriched, filter, null, { q, ...(tribeId ? { tribeId } : {}), spreadMap: new Map(), modesAvail: padModesAvail, prefillTitle: String(ctx.query.title || '').slice(0, 100) }));
     const spreadMap = await spreadsForCards(pageItems.map(x => x && (x.rootId || x.key || x.id)));
     await warmAuthorNames(pageItems);
-    ctx.body = await padsView(enriched, filter, null, { q, ...(tribeId ? { tribeId } : {}), spreadMap, modesAvail: padModesAvail });
+    ctx.body = await padsView(enriched, filter, null, { q, ...(tribeId ? { tribeId } : {}), spreadMap, modesAvail: padModesAvail, prefillTitle: String(ctx.query.title || '').slice(0, 100) });
   })
   .get("/pads/:padId/pdf", async (ctx) => sendContentPdf(ctx, 'pads', ctx.params.padId))
   .get("/pads/:padId", async (ctx) => {
@@ -11907,7 +11987,8 @@ router
     const target = await commentLocationHref(message);
     if (target && (!target.startsWith('/blogs/') || checkMod(ctx, 'blogsMod'))) { ctx.redirect(target); return; }
     const thread = async (message) => {
-      const all = (await post.fromThread(message)) || [];
+      let all = (await post.fromThread(message).catch(() => null)) || [];
+      if (!all.length) all = [await post.get(message)].filter(Boolean);
       const hv = await hiddenView();
       const messages = all.filter(m => !(m?.value?.author && hv.authors.has(m.value.author)) && !(m?.key && hv.ids.has(m.key)));
       const hiddenRoot = all.length > 0 && !messages.includes(all[0]);
@@ -13691,7 +13772,8 @@ router
     const tribe = await tribesModel.getTribeById(ctx.params.id);
     if (!tribe.members.includes(getViewerId())) { ctx.status = 403; ctx.redirect('/tribes'); return; }
     const item = await tribesContentModel.getById(ctx.params.taskId);
-    if (!item || item.author !== getViewerId()) { ctx.status = 403; ctx.redirect(`/tribe/${encodeURIComponent(ctx.params.id)}?section=tasks`); return; }
+    const assigned = !!item && item.status !== 'CLOSED' && Array.isArray(item.assignees) && item.assignees.includes(getViewerId());
+    if (!item || (item.author !== getViewerId() && !assigned)) { ctx.status = 403; ctx.redirect(`/tribe/${encodeURIComponent(ctx.params.id)}?section=tasks`); return; }
     await tribesContentModel.updateStatus(ctx.params.taskId, ctx.request.body.status);
     await tribeRefreshExposure(ctx.params.taskId);
     ctx.redirect(`/tribe/${encodeURIComponent(ctx.params.id)}?section=tasks`);
@@ -13875,6 +13957,30 @@ router
       ctx.res.on('finish', () => fs.unlinkSync(outputPath));
     } catch (error) { sendErrorPage(ctx, 'Error exporting your blockchain: ' + error.message); }
   })
+  .post('/dev/community/create', koaBody({ multipart: true, formidable: { maxFileSize: 2 * devModel.PATCH_MAX_BYTES } }), async ctx => {
+    const upload = ctx.request.files?.patch;
+    if (!isLoopbackRequest(ctx)) { discardUpload(upload); ctx.status = 403; ctx.body = ''; return; }
+    if (!checkMod(ctx, 'devMod')) { discardUpload(upload); ctx.redirect('/modules'); return; }
+    const b = ctx.request.body || {};
+    const draft = { title: stripDangerousTags(b.title), description: stripDangerousTags(b.description) };
+    const target = await devPatchTarget(String(b.kind || ''), String(b.ref || ''));
+    try {
+      const text = upload && upload.filepath ? fs.readFileSync(upload.filepath, 'utf8') : '';
+      const created = await devPatches.create({ ...draft, text, ref: target && target.id, refKind: target && target.kind });
+      try { await notifyPatchUploaded({ id: created.key, title: draft.title }, target); } catch (_) {}
+      ctx.redirect(`/dev/community/${encodeURIComponent(created.key)}`);
+    } catch (e) {
+      const t = require('../views/main_views').i18n;
+      ctx.state.inlineError = e && e.code ? String(t[e.code] || t.actionFailed).replace('{path}', e.detail || '') : publishErrorText(e);
+      ctx.body = await devCommunityView([], 'create', { viewer: getViewerId(), draft, target });
+    } finally { discardUpload(upload); }
+  })
+  .post('/dev/community/delete/:id', koaBody(), async ctx => {
+    if (!isLoopbackRequest(ctx)) { ctx.status = 403; ctx.body = ''; return; }
+    if (!checkMod(ctx, 'devMod')) { ctx.redirect('/modules'); return; }
+    await devPatches.remove(ctx.params.id);
+    ctx.redirect('/dev/community?filter=mine');
+  })
   .post('/tasks/create', koaBody({ multipart: true, formidable: { maxFileSize: maxSize } }), async ctx => {
     const b = ctx.request.body;
     const media = await readGalleryUpload(ctx);
@@ -13886,7 +13992,8 @@ router
     if (rejectPastDates(ctx, [[b.startTime], [b.endTime]], '/tasks?filter=create')) return;
     const data = { args: [stripDangerousTags(b.title), stripDangerousTags(b.description), b.startTime, b.endTime, b.priority, stripDangerousTags(b.location), b.tags, b.isPublic, { images: draftImages, video: media.clip || '' }], form: clearnetFormOf(ctx.request.body) };
     if (await scheduleModule(ctx, 'tasks', data, '/tasks?filter=mine')) return;
-    await publishModule('tasks', data);
+    const created = await publishModule('tasks', data);
+    try { await notifyPatchAuthors('DEV_PATCH_TASK', data.args[1], `[${data.args[0]}](/tasks/${encodeURIComponent(created.key)})`); } catch (_) {}
     ctx.redirect(safeReturnTo(ctx, '/tasks?filter=mine', ['/tasks']));
   })
   .post('/tasks/update/:id', koaBody({ multipart: true, formidable: { maxFileSize: maxSize } }), async ctx => {
@@ -14343,7 +14450,8 @@ router
     const reportAttachment = await handleBlobUpload(ctx, 'blob');
     const data = { args: [stripDangerousTags(b.title), stripDangerousTags(b.description) + (reportAttachment || ''), b.category, null, b.tags, b.severity, { images: draftImages, video: media.clip || '' }], form: clearnetFormOf(ctx.request.body) };
     if (await scheduleModule(ctx, 'reports', data, '/reports?filter=mine')) return;
-    await publishModule('reports', data);
+    const created = await publishModule('reports', data);
+    try { await notifyPatchAuthors('DEV_PATCH_REPORT', data.args[1], `[${data.args[0]}](/reports/${encodeURIComponent(created.key)})`); } catch (_) {}
     ctx.redirect('/reports');
   })
   .post('/reports/update/:id', koaBody({ multipart: true, formidable: { maxFileSize: maxSize } }), async ctx => {
@@ -16226,7 +16334,7 @@ router
     const workflow = workflowsModel.getWorkflow(String(ctx.request.body.workflow || '').trim());
     if (!workflow) { ctx.redirect("/settings#workflows"); return; }
     const cfg = workflowsModel.applyWorkflow(getConfig(), workflow);
-    if (cfg.modules.aiNavMod !== 'on' && cfg.ux) cfg.ux.current = 'blocks';
+    if (cfg.ux && cfg.ux.current === 'ainav' && cfg.modules.aiNavMod !== 'on') cfg.ux.current = 'blocks';
     saveConfig(cfg);
     ctx.redirect("/settings#workflows");
   })
@@ -16668,10 +16776,10 @@ router
     const chatsEnabled = cfg.modules && cfg.modules.chatsMod === 'on';
     const phoneEnabled = !!(cfg.modules && cfg.modules.phoneMod !== 'off');
     const roomsEnabled = !!(cfg.modules && cfg.modules.roomsMod !== 'off');
-    const next = (v === "ainav" && aiNavEnabled) ? "ainav" : (v === "chats" && chatsEnabled) ? "chats" : v === "feed" ? "feed" : (v === "phone" && phoneEnabled) ? "phone" : (v === "rooms" && roomsEnabled) ? "rooms" : "blocks";
+    const next = (v === "ainav" && aiNavEnabled) ? "ainav" : (v === "chats" && chatsEnabled) ? "chats" : v === "feed" ? "feed" : (v === "phone" && phoneEnabled) ? "phone" : (v === "rooms" && roomsEnabled) ? "rooms" : v === "os" ? "os" : "blocks";
     cfg.ux = { ...(cfg.ux && typeof cfg.ux === 'object' ? cfg.ux : {}), current: next };
     saveConfig(cfg);
-    ctx.redirect(next === "ainav" ? "/" : next === "chats" ? "/chats" : next === "feed" ? "/feed" : next === "phone" ? "/phone" : next === "rooms" ? "/rooms" : "/settings");
+    ctx.redirect(next === "ainav" ? "/" : next === "chats" ? "/chats" : next === "feed" ? "/feed" : next === "phone" ? "/phone" : next === "rooms" ? "/rooms" : next === "os" ? "/desktop" : "/settings");
   })
   .post("/settings/connections", koaBody(), async (ctx) => {
     const cfg = getConfig();
@@ -17257,7 +17365,19 @@ const middleware = [
   },
   async (ctx, next) => {
     await next();
-    if (ctx.method === 'GET' && ctx.status === 200 && !config.public && /^text\/html/.test(String(ctx.type || '')) && isLoopbackRequest(ctx)) lastPage.record(ctx.path, ctx.querystring);
+    if (ctx.method === 'GET' && ctx.status === 200 && !config.public && /^text\/html/.test(String(ctx.type || '')) && isLoopbackRequest(ctx)) {
+      lastPage.record(ctx.path, ctx.querystring);
+      const cfg = getConfig();
+      if (cfg.ux?.current === 'os') {
+        const app = require('../views/main_views').osTaskKey(ctx.path);
+        lastPage.openApp(app, ctx.path, ctx.querystring);
+        sharedState.setOsApps(lastPage.apps());
+        if (require('../configs/config-manager').isMobileNode(cfg)) {
+          lastPage.visit(app);
+          sharedState.setOsUses(lastPage.uses());
+        }
+      }
+    }
   },
   async (ctx, next) => {
     await next();

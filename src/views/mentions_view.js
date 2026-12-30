@@ -1,5 +1,5 @@
 const { div, h2, p, section, button, form, input, span } = require("../server/node_modules/hyperaxe");
-const { template, i18n, renderCardTop, renderShareButton, renderCardMetaRow, CONTENT_SPREADABLE, CONTENT_TORRENTABLE, paged, renderSupportButton, hereAt, renderStateChip, asChip, renderSearchButton } = require("./main_views");
+const { template, i18n, renderCardTop, renderShareButton, renderCardMetaRow, CONTENT_SPREADABLE, CONTENT_TORRENTABLE, paged, renderSupportButton, hereAt, renderStateChip, asChip, renderSearchButton, forumReplyAnchor } = require("./main_views");
 const { getViewDetailsAction, commentHref, commentLabel, rootTypeLabel, contentChipsOf, scopeChipOf } = require("./activity_view");
 const { config } = require("../server/SSB_server.js");
 const { renderStyledText, excerptText } = require("../backend/renderStyledText");
@@ -13,10 +13,13 @@ const mentionActionForm = (action, key, label, cls = "") =>
     button({ type: "submit", class: `pm-btn ${action}-btn${cls}` }, String(label).toUpperCase())
   );
 
+const LISTED_TYPES = new Set(['parliamentProposal', 'parliamentLaw', 'parliamentRevocation']);
+
 const renderMentionCard = (item, readKeys, archivedKeys, params = {}) => {
-  const href = item.type === 'comment'
+  const place = item.type === 'comment'
     ? commentHref(item.comment || { rootId: item.content && item.content.root }, item.id)
     : getViewDetailsAction(item.type, { id: item.id, key: item.id, author: item.author, content: item.content });
+  const href = LISTED_TYPES.has(item.type) ? `${place}#${forumReplyAnchor(item.id)}` : place;
   const isOwn = String(item.author) === String(userId);
   const read = readKeys.has(String(item.key));
   const archived = archivedKeys.has(String(item.key));

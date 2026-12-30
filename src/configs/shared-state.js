@@ -1,4 +1,6 @@
 let _inboxCount = 0;
+let _osApps = [];
+let _osUses = {};
 let _phoneCount = 0;
 let _phoneCall = null;
 let _phoneRoom = null;
@@ -31,6 +33,10 @@ let _dismissedEmergency = null;
 
 module.exports = {
   getInboxCount: () => _inboxCount,
+  getOsApps: () => _osApps,
+  setOsApps: (list) => { _osApps = Array.isArray(list) ? list : []; },
+  getOsUses: () => _osUses,
+  setOsUses: (map) => { _osUses = map && typeof map === 'object' ? map : {}; },
   setInboxCount: (n) => { _inboxCount = n; },
   getPhoneCount: () => _phoneCount,
   setPhoneCount: (n) => { _phoneCount = Number(n) || 0; },

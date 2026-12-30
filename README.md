@@ -37,6 +37,10 @@ But it has others features that are also really interesting, for example:
  
    ![SNH](https://solarnethub.com/git/snh-oasis-modules.png "SolarNET.HuB")
     
+ +  Several interfaces (UX) to choose from, including an Operating System desktop with folders and a start menu.
+ 
+   ![SNH](https://solarnethub.com/git/oasis-desktop.png "SolarNET.HuB")
+    
  +  Support for multiple themes (including Mobile Theme).
  
    ![SNH](https://solarnethub.com/git/snh-clear-theme.png "SolarNET.HuB")
@@ -77,7 +81,7 @@ Oasis is TRULY MODULAR. Here's a list of what comes deployed with the "core".
  + Chats: Module to discover and manage chats.
  + Cipher: Module to encrypt and decrypt your text symmetrically (using a shared password).	
  + Courts: Module to resolve conflicts and emit veredicts.	
- + Developer: Module to manage the Oasis source code.
+ + Developer: Module to explore and modify the Oasis source code.
  + Documents: Module to discover and manage documents.	
  + Emergencies: Module to raise, confirm and follow emergencies.
  + Events: Module to discover and manage events.

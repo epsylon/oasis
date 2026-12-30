@@ -10,7 +10,7 @@ const highlightJs = require("../server/node_modules/highlight.js/lib/core");
 highlightJs.registerLanguage("json", require("../server/node_modules/highlight.js/lib/languages/json"));
 const prettyMs = require("../server/node_modules/pretty-ms");
 const moment = require('../server/node_modules/moment');
-const { renderStyledText, renderStyledHtml, plainText, safeExternalHref, internalPathOf, maskMentions, excerptText } = require('../backend/renderStyledText');
+const { renderStyledText, renderStyledHtml, plainText, safeExternalHref, internalPathOf, maskMentions, excerptText, INTERNAL_PLACES } = require('../backend/renderStyledText');
 const ssbClientGUI = require("../client/gui");
 const config = require("../server/ssb_config");
 const cooler = ssbClientGUI({ offline: config.offline });
@@ -34,6 +34,7 @@ const lodash = require("../server/node_modules/lodash");
 const { sanitizeHtml } = require('../backend/sanitizeHtml');
 const nameCache = require('../backend/nameCache');
 const { foldAccents } = require('../backend/word_chars');
+const { urlOf: lastPageUrlOf, MAX_APPS: MAX_OPEN_APPS } = require('../backend/last_page');
 const mediaPlayer = require('../backend/media_player');
 
 const userLinkLabel = (feedId, knownName) => {
@@ -257,7 +258,7 @@ const renderSubscriptionBox = ({ target, scope, subscribed, count, isOwner, retu
 };
 exports.renderSubscriptionBox = renderSubscriptionBox;
 
-const CHIP_ORDER = ['module', 'tribe', 'scope', 'reach', 'kind', 'level', 'status', 'data', 'eco', 'lifespan', 'mine', 'relation'];
+const CHIP_ORDER = ['module', 'section', 'tribe', 'scope', 'reach', 'kind', 'level', 'status', 'data', 'eco', 'lifespan', 'mine', 'relation'];
 const asChip = (role, node) => {
   if (role && node && typeof node === 'object') node.chipRole = role;
   return node;
@@ -1040,7 +1041,7 @@ exports.contentDeleteAction = contentDeleteAction;
 exports.THEMES = [['Dark-SNH', 'Dark-SNH'], ['Clear-SNH', 'Clear-SNH'], ['Purple-SNH', 'Purple-SNH'], ['Matrix-SNH', 'Matrix-SNH'], ['OasisMobile', 'Oasis-Mobile'], ['OasisKIT', 'Oasis-KIT']];
 exports.WIZARD_THEMES = exports.THEMES.filter(([value]) => value !== 'OasisMobile' && value !== 'OasisKIT');
 
-const renderDocumentActions = (kind, id, leadingNodes = []) => {
+const renderDocumentActions = (kind, id, leadingNodes = [], trailingNodes = []) => {
   const base = id ? `/${kind}/${encodeURIComponent(id)}` : `/${kind}`;
   return div({ class: 'doc-export-actions' },
     ...leadingNodes,
@@ -1049,10 +1050,18 @@ const renderDocumentActions = (kind, id, leadingNodes = []) => {
     ),
     form({ method: 'POST', action: `${base}/share` },
       button({ type: 'submit', class: 'filter-btn' }, i18n.sharePm)
-    )
+    ),
+    ...trailingNodes
   );
 };
 exports.renderDocumentActions = renderDocumentActions;
+exports.renderPadCreateButton = (title) => getConfig().modules.padsMod === "on"
+  ? form({ method: 'GET', action: '/pads' },
+      input({ type: 'hidden', name: 'filter', value: 'create' }),
+      input({ type: 'hidden', name: 'title', value: String(title || '').slice(0, 100) }),
+      button({ type: 'submit', class: 'filter-btn' }, i18n.padCreate)
+    )
+  : null;
 
 const renderAiAgentField = (name, checked = false) =>
   label({ class: 'ai-agent-field' },
@@ -1734,7 +1743,7 @@ const toAttributes = (obj) =>
     
 const nbsp = "\xa0";
 
-const { getConfig } = require('../configs/config-manager.js');
+const { getConfig, isMobileNode } = require('../configs/config-manager.js');
 
 const shortCache = (ttl, fn) => {
   let at = 0;
@@ -1863,7 +1872,7 @@ const navAnchor = ({ href, emoji, text, current, class: extraClass }) =>
     span({ class: "emoji" }, emoji),
     span({ class: "nav-text" }, text)
   );
-const navLink = (opts) => li(navAnchor(opts));
+const navLink = (opts) => Object.assign(li(navAnchor(opts)), { navEntry: { href: opts.href, emoji: opts.emoji, text: opts.text } });
 const PLAYER_END_MARGIN_S = 2;
 const playerEndRefresh = () => {
   const st = config.public ? null : mediaPlayer.status();
@@ -1910,7 +1919,8 @@ const navGroup = ({ id, emoji, title, defaultOpen = false }, ...items) => {
   const active = items.filter(Boolean);
   if (!active.length) return null;
   const open = defaultOpen || navGroupHasPath(active, currentNavPath());
-  return li(
+  const entries = active.flat(Infinity).map(item => item && item.navEntry).filter(Boolean);
+  return Object.assign(li(
     { class: "oasis-nav-group" },
     input({
       type: "checkbox",
@@ -1925,7 +1935,7 @@ const navGroup = ({ id, emoji, title, defaultOpen = false }, ...items) => {
       span({ class: "oasis-nav-arrow" }, "▾")
     ),
     ul({ class: "oasis-nav-list" }, ...active)
-  );
+  ), { navGroup: { id, emoji, title, items: entries } });
 };
 
 
@@ -2838,6 +2848,328 @@ const renderProfileSwitch = () => {
   );
 };
 
+const menuGroupsLeft = () => [
+  navGroup(
+    {
+      id: "personal",
+      emoji: "⚉",
+      title: i18n.menuPersonal
+    },
+    navLink({
+      href: "/profile",
+      emoji: "⚉",
+      text: i18n.profile
+    }),
+    navLink({
+      href: "/cv",
+      emoji: "ꕛ",
+      text: i18n.cvTitle
+    }),
+    renderAgendaLink(),
+    renderFavoritesLink(),
+    renderLogsLink(),
+    renderInvitesLink(),
+    navLink({
+      href: "/modules",
+      emoji: "ꗣ",
+      text: i18n.modules
+    }),
+    navLink({
+      href: "/settings",
+      emoji: "⚙",
+      text: i18n.settings
+    })
+  ),
+  navGroup(
+    {
+      id: "governance",
+      emoji: "⚖",
+      title: i18n.menuGovernance
+    },
+    navLink({
+      href: "/inhabitants",
+      emoji: "ꖘ",
+      text: i18n.inhabitantsLabel
+    }),
+    renderEmergenciesLink(),
+    renderSchoolLink(),
+    renderParliamentLink(),
+    renderCourtsLink(),
+    renderLarpLink(),
+    renderTribesLink()
+  ),
+  navGroup(
+    {
+      id: "economy",
+      emoji: "¤",
+      title: i18n.menuEconomy
+    },
+    renderWalletLink(),
+    renderBankingLink(),
+    renderMarketLink(),
+    renderShopsLink(),
+    renderIndustryLink(),
+    renderLogisticsLink(),
+    renderProjectsLink(),
+    renderJobsLink(),
+    renderHousingLink(),
+    renderTransfersLink()
+  ),
+  navGroup(
+    {
+      id: "office",
+      emoji: "⌂",
+      title: i18n.menuOffice
+    },
+    renderVotationsLink(),
+    renderPollsLink(),
+    renderCampaignsLink(),
+    renderEventsLink(),
+    renderCalendarsLink(),
+    renderTasksLink(),
+    renderReportsLink(),
+    renderMailingLink()
+  ),
+  navGroup(
+    {
+      id: "tools",
+      emoji: "⚒",
+      title: i18n.menuTools
+    },
+    navLink({ href: "/changelog", emoji: "☷", text: i18n.changelogTitle }),
+    navLink({
+      href: "/blockexplorer",
+      emoji: "ꖸ",
+      text: i18n.blockchain
+    }),
+    renderGraphosLink(),
+    navLink({ href: "/peers", emoji: "⧖", text: i18n.peers }),
+    renderDevLink(),
+    renderCipherLink(),
+    navLink({
+      href: "/stats",
+      emoji: "ꕷ",
+      text: i18n.statistics
+    }),
+    renderBackupLink()
+  )
+].filter(Boolean);
+
+const menuGroupsRight = () => [
+  navGroup(
+    {
+      id: "network",
+      emoji: "☍",
+      title: i18n.menuNetwork
+    },
+    navLink({
+      href: "/activity",
+      emoji: "ꔙ",
+      text: i18n.activityTitle
+    }),
+    renderTrendingLink(),
+    renderOpinionsLink(),
+    renderFeedLink(),
+    renderBlogsLink(),
+    renderForumLink(),
+    renderPadsLink(),
+    renderWikiLink(),
+    renderMapsLink(),
+    renderRoomsLink(),
+    renderChatsLink()
+  ),
+  navGroup(
+    {
+      id: "media",
+      emoji: "▤",
+      title: i18n.menuMedia
+    },
+    renderAudiosLink(),
+    renderBookmarksLink(),
+    renderDocsLink(),
+    renderImagesLink(),
+    renderFilesLink(),
+    renderTorrentsLink(),
+    renderVideosLink(),
+    renderPodcastsLink()
+  ),
+  navGroup(
+    {
+      id: "creative",
+      emoji: "✎",
+      title: i18n.menuCreative
+    },
+    renderGamesLink(),
+    renderPixeliaLink(),
+    renderMelodyLink()
+  ),
+  navGroup(
+    {
+      id: "fediverse",
+      emoji: "⌬",
+      title: i18n.fediverse
+    },
+    renderMastodonLink()
+  )
+].filter(Boolean);
+
+const OS_HOME = "/desktop";
+const OS_APP_ALIASES = { author: "inhabitants", inhabitant: "inhabitants", pm: "inbox", tribe: "tribes", hashtag: "tags", publish: "feed" };
+const OS_HOME_GLYPH = "⊞";
+const OS_FIXED = ["activity", "inbox", "mentions", "phone", "search"];
+const OS_START_FIND = ["ai", "tags"];
+const OS_START_AFTER = { governance: ["wallet"] };
+const OS_START_TOOLS = ["blockexplorer", "stats", "graphos", "peers"];
+const OS_GLYPHS = { inbox: "☂", phone: "✆", mentions: "✺", search: "⌕", data: "⚯", tags: "ꖶ", ai: "ꘜ" };
+const OS_ABOUT_KEYS = {
+  profile: "osAboutProfile", modules: "modulesViewDescription", inhabitants: "discoverPeople", tribes: "tribeDescription",
+  shops: "shopDescription", housing: "housingDescriptionText", votes: "votationsDescription", blockexplorer: "blockchainDescription",
+  peers: "peerConnectionsIntro", activity: "activityDesc", trending: "exploreTrending", opinions: "shareYourOpinions",
+  feed: "FeedshareYourOpinions", blogs: "blogDescription", maps: "mapDescription", chats: "modulesChatsDescription",
+  audios: "audioDescription", bookmarks: "bookmarkDescription", documents: "documentDescription", images: "imageDescription",
+  videos: "videoDescription", mastodon: "fediverseDescription"
+};
+const osAppKey = (path) => {
+  const kind = (String(path || "").split("/")[1] || "").toLowerCase();
+  const key = OS_APP_ALIASES[kind] || kind;
+  return INTERNAL_PLACES[key] ? key : "";
+};
+exports.osTaskKey = (path) => {
+  const key = osAppKey(path);
+  return OS_FIXED.includes(key) ? "" : key;
+};
+const OS_ORDER = {
+  personal: ["profile", "agenda", "favorites", "logs", "cv", "invites", "modules", "settings"],
+  governance: ["tribes", "inhabitants", "school", "parliament", "courts", "emergencies", "larp"],
+  economy: ["market", "shops", "wallet", "jobs", "projects", "housing", "transfers", "banking", "industry", "logistics"],
+  office: ["tasks", "events", "calendars", "votes", "polls", "reports", "mailing", "campaigns"],
+  tools: ["peers", "stats", "graphos", "blockexplorer", "cipher", "backup", "changelog", "dev"],
+  network: ["activity", "feed", "chats", "forum", "blogs", "rooms", "wiki", "pads", "trending", "opinions", "maps"],
+  media: ["images", "videos", "audios", "documents", "podcasts", "bookmarks", "files", "torrents"]
+};
+const osEntryKey = (item) => String(item.href).split(/[?#]/)[0].split("/")[1] || "";
+const osRank = (order, item) => {
+  const at = order.indexOf(osEntryKey(item));
+  return at < 0 ? order.length : at;
+};
+const osGroups = () => [...menuGroupsLeft(), ...menuGroupsRight()].map(group => group.navGroup).map(group => {
+  const order = OS_ORDER[group.id];
+  return order ? { ...group, items: [...group.items].sort((x, y) => osRank(order, x) - osRank(order, y)) } : group;
+});
+const osFolderHref = (id) => `${OS_HOME}?folder=${encodeURIComponent(id)}`;
+const osAppOf = (key, groups) => {
+  if (!key) return null;
+  for (const group of groups) {
+    const item = group.items.find(x => osEntryKey(x) === key);
+    if (item) return { key, emoji: item.emoji, text: item.text, href: item.href, group };
+  }
+  return { key, emoji: OS_GLYPHS[key] || "▣", text: i18n[INTERNAL_PLACES[key]] || key, href: `/${key}`, group: null };
+};
+const osAbout = (key) => {
+  const text = i18n[OS_ABOUT_KEYS[key] || `${key}Description`];
+  return typeof text === "string" ? text : "";
+};
+const osQuery = () => {
+  let store = null;
+  try { store = require('../models/typed_log').requestScope.getStore(); } catch (_) { store = null; }
+  return new URLSearchParams(String((store && store.query) || ""));
+};
+const osLabel = (emoji, text) => [span({ class: "emoji" }, emoji), span({ class: "nav-text" }, text)];
+const osHere = () => {
+  let store = null;
+  try { store = require('../models/typed_log').requestScope.getStore(); } catch (_) { store = null; }
+  const key = store && store.method === 'GET' ? exports.osTaskKey(store.path) : "";
+  return key ? { key, url: lastPageUrlOf(store.path, store.query) } : null;
+};
+const osBodyClass = () => {
+  const key = osAppKey(currentNavPath());
+  return key ? `ux-os os-app-${key}` : "ux-os";
+};
+const renderTopBarTools = (withAI) => div(
+  { class: "top-bar-right" },
+  nav(
+    ul(
+      ...(withAI ? (renderAILink() || []) : []),
+      matchesTopLink(),
+      renderTagsLink(),
+      navLink({ href: "/search", emoji: "⌕", text: i18n.searchTitle })
+    )
+  )
+);
+const renderOsTitleBar = (center) => {
+  const path = currentNavPath();
+  const groups = osGroups();
+  const folder = path === OS_HOME ? groups.find(group => group.id === osQuery().get("folder")) : null;
+  const app = path === OS_HOME ? null : osAppOf(osAppKey(path), groups);
+  const sep = () => span({ class: "os-crumb-sep" }, "›");
+  return div({ class: "header os-titlebar" },
+    div({ class: "top-bar-left" },
+      div({ class: "logo-stack" },
+        renderProfileSwitch() || a({ class: "logo-icon", href: OS_HOME }, img({ class: "logo-icon", src: "/assets/images/snh-oasis.jpg", alt: "Oasis Logo" }))
+      ),
+      div({ class: "os-crumbs" },
+        a({ href: OS_HOME, class: folder || app ? "os-crumb" : "os-crumb current" }, ...osLabel(OS_HOME_GLYPH, i18n.osDesktop)),
+        folder ? [sep(), span({ class: "os-crumb current" }, ...osLabel(folder.emoji, folder.title))] : null,
+        app && app.group ? [sep(), a({ href: osFolderHref(app.group.id), class: "os-crumb" }, ...osLabel(app.group.emoji, app.group.title))] : null,
+        app ? [sep(), span({ class: "os-crumb current" }, ...osLabel(app.emoji, app.text))] : null
+      )
+    ),
+    center,
+    div({ class: "top-bar-right" },
+      nav(
+        ul(
+          navLink({ href: "/activity", emoji: "ꔙ", text: i18n.activityTitle }),
+          navLink({ href: "/search", emoji: "⌕", text: i18n.searchTitle })
+        )
+      )
+    )
+  );
+};
+const renderOsBar = () => {
+  const groups = osGroups();
+  const current = osAppKey(currentNavPath());
+  const stored = (sharedState.getOsApps ? sharedState.getOsApps() : []).filter(x => x.key && exports.osTaskKey(`/${x.key}`) === x.key);
+  const here = osHere();
+  const listed = here ? [...stored.filter(x => x.key !== here.key), here].slice(-MAX_OPEN_APPS) : stored;
+  const open = listed.map(x => ({ ...osAppOf(x.key, groups), url: x.url })).reverse();
+  const known = [...(renderAILink() || []), ...(renderTagsLink() || []), matchesTopLink()].map(node => node.navEntry).filter(Boolean).concat(groups.flatMap(group => group.items));
+  const pick = (keys) => keys.map(key => known.find(entry => osEntryKey(entry) === key)).filter(Boolean);
+  const startLink = (entry) => a({ href: entry.href, class: "os-start-folder" }, ...osLabel(entry.emoji, entry.text));
+  const tools = pick(OS_START_TOOLS);
+  const invites = pick(["data", "invites"]);
+  return div({ class: "header os-bar" },
+    details({ class: "os-start" },
+      summary({ class: "os-start-button" }, ...osLabel(OS_HOME_GLYPH, i18n.osStart)),
+      div({ class: "os-start-menu" },
+        div({ class: "os-start-block" }, ...pick(OS_START_FIND).map(startLink)),
+        div({ class: "os-start-block" },
+          ...groups.flatMap(group => [
+            startLink({ href: osFolderHref(group.id), emoji: group.emoji, text: group.title }),
+            ...pick(OS_START_AFTER[group.id] || []).map(startLink)
+          ])
+        ),
+        invites.length ? div({ class: "os-start-block" }, ...invites.map(startLink)) : null,
+        tools.length ? div({ class: "os-start-block" }, ...tools.map(startLink)) : null,
+        div({ class: "os-start-block" },
+          startLink({ href: "/settings", emoji: "⚙", text: i18n.settings }),
+          ...pick(["modules", "backup"]).map(startLink)
+        )
+      )
+    ),
+    nav({ class: "os-pinned" },
+      ul(inboxTopLink(), mentionsTopLink(), renderPhoneTopLink())
+    ),
+    open.length ? nav({ class: "os-tasks" },
+      ul(...open.map(app => li({ class: "os-task" },
+        a({ href: app.url, class: app.key === current ? "current" : "" }, ...osLabel(app.emoji, app.text)),
+        form({ method: "POST", action: `${OS_HOME}/close`, class: "os-task-close-form" },
+          input({ type: "hidden", name: "app", value: app.key }),
+          button({ type: "submit", class: "os-task-close", title: i18n.osClose }, "✕"))
+      )))
+    ) : null
+  );
+};
+
 const template = (titlePrefix, ...elements) => {
   const scope = listScope();
   if (scope && scope.dryRun) return '';
@@ -2961,7 +3293,33 @@ const template = (titlePrefix, ...elements) => {
       return renderEmergencyBanner(featured, { compact });
     } catch (_) { return null; }
   };
-  const uxMode = currentConfig.ux?.current === "ainav" ? "ainav" : currentConfig.ux?.current === "chats" ? "chats" : currentConfig.ux?.current === "feed" ? "feed" : currentConfig.ux?.current === "phone" ? "phone" : currentConfig.ux?.current === "rooms" ? "rooms" : "blocks";
+  const uxChosen = ["ainav", "chats", "feed", "phone", "rooms", "os"].includes(currentConfig.ux?.current) ? currentConfig.ux.current : "blocks";
+  const uxMode = uxChosen === "os" && config.public ? "blocks" : uxChosen;
+  const renderTopBarCenter = () => {
+    const aiNavOn = getConfig().modules.aiNavMod === 'on';
+    if (!aiNavOn && uxMode !== 'ainav') return null;
+    return div(
+      { class: uxMode === 'ainav' ? "top-bar-center top-bar-center-ainav" : "top-bar-center" },
+      div({ class: 'ai-ask-row' },
+      uxMode === 'os' ? null : nav({ class: 'ai-ask-nav' }, ul(...(renderAILink() || []))),
+      form(
+        { method: 'POST', action: '/ai/ask', class: 'ai-ask-form' },
+        input({
+          type: 'text',
+          name: 'q',
+          class: 'ai-ask-input',
+          placeholder: i18n.aiNavPlaceholder || 'Where do you want to go?',
+          autocomplete: 'off',
+          maxlength: '300',
+          autofocus: uxMode === 'ainav' || (uxMode === 'os' && currentNavPath() === OS_HOME) ? 'autofocus' : undefined
+        }),
+        button({ type: 'submit', class: 'ai-ask-btn' }, '➤')
+      ),
+      buildAiSuggestion(true)
+      ),
+      buildEmergencyBanner(true)
+    );
+  };
   const themeLink = link({
     rel: "stylesheet",
     href: `/assets/themes/${theme}.css?v=${assetVersion()}`
@@ -2985,7 +3343,8 @@ const template = (titlePrefix, ...elements) => {
       })
     ),
     body(
-      div(
+      uxMode === "os" ? { class: osBodyClass() } : {},
+      uxMode === "os" ? renderOsTitleBar(renderTopBarCenter()) : div(
         { class: uxMode === "ainav" ? "header ainav-only" : "header" },
         div(
           { class: "top-bar-left" },
@@ -3021,31 +3380,7 @@ const template = (titlePrefix, ...elements) => {
             )
           )
         ),
-        (() => {
-          const aiNavOn = getConfig().modules.aiNavMod === 'on';
-          if (!aiNavOn && uxMode !== 'ainav') return null;
-          return div(
-            { class: uxMode === 'ainav' ? "top-bar-center top-bar-center-ainav" : "top-bar-center" },
-            div({ class: 'ai-ask-row' },
-            nav({ class: 'ai-ask-nav' }, ul(...(renderAILink() || []))),
-            form(
-              { method: 'POST', action: '/ai/ask', class: 'ai-ask-form' },
-              input({
-                type: 'text',
-                name: 'q',
-                class: 'ai-ask-input',
-                placeholder: i18n.aiNavPlaceholder || 'Where do you want to go?',
-                autocomplete: 'off',
-                maxlength: '300',
-                autofocus: uxMode === 'ainav' ? 'autofocus' : undefined
-              }),
-              button({ type: 'submit', class: 'ai-ask-btn' }, '➤')
-            ),
-            buildAiSuggestion(true)
-            ),
-            buildEmergencyBanner(true)
-          );
-        })(),
+        renderTopBarCenter(),
         uxMode === "ainav" ? div(
           { class: "top-bar-right" },
           nav(
@@ -3064,17 +3399,7 @@ const template = (titlePrefix, ...elements) => {
               navLink({ href: "/search", emoji: "⌕", text: i18n.searchTitle })
             )
           )
-        ) : div(
-          { class: "top-bar-right" },
-          nav(
-            ul(
-              ...((getConfig().modules.aiNavMod === 'on' || uxMode === 'ainav') ? [] : (renderAILink() || [])),
-              matchesTopLink(),
-              renderTagsLink(),
-              navLink({ href: "/search", emoji: "⌕", text: i18n.searchTitle })
-            )
-          )
-        )
+        ) : renderTopBarTools(getConfig().modules.aiNavMod !== 'on')
       ),
       (() => {
         const updateInfo = (() => { try { return require('../backend/updater').readUpdateInfo(); } catch (_) { return null; } })();
@@ -3115,183 +3440,18 @@ const template = (titlePrefix, ...elements) => {
       buildEmergencyBanner(false),
       renderFeedBanner(readFeedStatus()),
       div(
-        { class: uxMode === "ainav" ? "main-content ainav-only" : uxMode === "chats" ? "main-content chatsux-only" : uxMode === "feed" || uxMode === "phone" || uxMode === "rooms" ? "main-content chatsux-only" : "main-content" },
+        { class: uxMode === "ainav" ? "main-content ainav-only" : uxMode === "blocks" ? "main-content" : "main-content chatsux-only" },
         uxMode !== "blocks" ? null : div(
           { class: "sidebar-left" },
-          nav(
-            ul(
-              navGroup(
-                {
-                  id: "personal",
-                  emoji: "⚉",
-                  title: i18n.menuPersonal
-                },
-                navLink({
-                  href: "/profile",
-                  emoji: "⚉",
-                  text: i18n.profile
-                }),
-                navLink({
-                  href: "/cv",
-                  emoji: "ꕛ",
-                  text: i18n.cvTitle
-                }),
-                renderAgendaLink(),
-                renderFavoritesLink(),
-                renderLogsLink(),
-                renderInvitesLink(),
-                navLink({
-                  href: "/modules",
-                  emoji: "ꗣ",
-                  text: i18n.modules
-                }),
-                navLink({
-                  href: "/settings",
-                  emoji: "⚙",
-                  text: i18n.settings
-                })
-              ),
-              navGroup(
-                {
-                  id: "governance",
-                  emoji: "⚖",
-                  title: i18n.menuGovernance
-                },
-                navLink({
-                  href: "/inhabitants",
-                  emoji: "ꖘ",
-                  text: i18n.inhabitantsLabel
-                }),
-                renderEmergenciesLink(),
-                renderSchoolLink(),
-                renderParliamentLink(),
-                renderCourtsLink(),
-                renderLarpLink(),
-                renderTribesLink()
-              ),
-              navGroup(
-                {
-                  id: "economy",
-                  emoji: "¤",
-                  title: i18n.menuEconomy
-                },
-                renderWalletLink(),
-                renderBankingLink(),
-                renderMarketLink(),
-                renderShopsLink(),
-                renderIndustryLink(),
-                renderLogisticsLink(),
-                renderProjectsLink(),
-                renderJobsLink(),
-                renderHousingLink(),
-                renderTransfersLink()
-              ),
-              navGroup(
-                {
-                  id: "office",
-                  emoji: "⌂",
-                  title: i18n.menuOffice
-                },
-                renderVotationsLink(),
-                renderPollsLink(),
-                renderCampaignsLink(),
-                renderEventsLink(),
-                renderCalendarsLink(),
-                renderTasksLink(),
-                renderReportsLink(),
-                renderMailingLink()
-              ),
-              navGroup(
-                {
-                  id: "tools",
-                  emoji: "⚒",
-                  title: i18n.menuTools
-                },
-                navLink({ href: "/changelog", emoji: "☷", text: i18n.changelogTitle }),
-                navLink({
-                  href: "/blockexplorer",
-                  emoji: "ꖸ",
-                  text: i18n.blockchain
-                }),
-                renderGraphosLink(),
-                navLink({ href: "/peers", emoji: "⧖", text: i18n.peers }),
-                renderDevLink(),
-                renderCipherLink(),
-                navLink({
-                  href: "/stats",
-                  emoji: "ꕷ",
-                  text: i18n.statistics
-                }),
-                renderBackupLink()
-              )
-            )
-          )
+          nav(ul(...menuGroupsLeft()))
         ),
         uxMode !== "blocks" ? null : div(
           { class: "sidebar-right" },
-          nav(
-            ul(
-              navGroup(
-                {
-                  id: "network",
-                  emoji: "☍",
-                  title: i18n.menuNetwork
-                },
-                navLink({
-                  href: "/activity",
-                  emoji: "ꔙ",
-                  text: i18n.activityTitle
-                }),
-                renderTrendingLink(),
-                renderOpinionsLink(),
-                renderFeedLink(),
-                renderBlogsLink(),
-                renderForumLink(),
-                renderPadsLink(),
-                renderWikiLink(),
-                renderMapsLink(),
-                renderRoomsLink(),
-                renderChatsLink()
-              ),
-              navGroup(
-                {
-                  id: "media",
-                  emoji: "▤",
-                  title: i18n.menuMedia
-                },
-                renderAudiosLink(),
-                renderBookmarksLink(),
-                renderDocsLink(),
-                renderImagesLink(),
-                renderFilesLink(),
-                renderTorrentsLink(),
-                renderVideosLink(),
-                renderPodcastsLink()
-              ),
-              navGroup(
-                {
-                  id: "creative",
-                  emoji: "✎",
-                  title: i18n.menuCreative
-                },
-                renderGamesLink(),
-                renderPixeliaLink(),
-                renderMelodyLink()
-              ),
-              navGroup(
-                {
-                  id: "fediverse",
-                  emoji: "⌬",
-                  title: i18n.fediverse
-                },
-                renderMastodonLink()
-              )
-            )
-          )
+          nav(ul(...menuGroupsRight()))
         ),
         main({ id: "content", class: "main-column" }, elements.length ? [elements[0], renderScheduledStrip(), ...elements.slice(1)] : elements, renderListPager(), renderLogWindowNote(), renderMobileCounters())
       ),
-    renderFooter()
+    uxMode === "os" ? renderOsBar() : renderFooter()
     )
   );
   const kept = scope && scope.keepFields && typeof scope.keepFields === 'object' ? scope.keepFields : null;
@@ -3301,6 +3461,67 @@ const template = (titlePrefix, ...elements) => {
 };
 
 exports.template = template;
+
+const OS_SHELF_APPS = 8;
+const OS_PICS = (() => {
+  try {
+    const sprite = fs.readFileSync(path.resolve(__dirname, "..", "client", "assets", "images", "os-icons.svg"), "utf8");
+    return new Set([...sprite.matchAll(/<view id="([^"]+)"/g)].map(found => found[1]));
+  } catch (_) { return new Set(); }
+})();
+const osPic = (key, glyph, groupId) => span({ class: `os-pic os-pic-${groupId}` },
+  OS_PICS.has(key) ? img({ src: `/assets/images/os-icons.svg?v=${assetVersion()}#${key}`, alt: "" }) : span({ class: "os-pic-glyph" }, glyph)
+);
+const osShelfApps = (groups) => {
+  const byGroup = groups.map(group => group.items
+    .map(item => ({ ...item, key: osEntryKey(item), group }))
+    .filter(app => exports.osTaskKey(`/${app.key}`) === app.key));
+  const uses = sharedState.getOsUses();
+  const used = byGroup.flat().filter(app => uses[app.key] > 0).sort((x, y) => uses[y.key] - uses[x.key]);
+  const starters = [];
+  for (let at = 0; at < Math.max(0, ...byGroup.map(list => list.length)); at++) byGroup.forEach(list => { if (list[at]) starters.push(list[at]); });
+  return [...used, ...starters].filter((app, i, all) => all.findIndex(other => other.key === app.key) === i).slice(0, OS_SHELF_APPS);
+};
+
+exports.desktopView = (query = {}) => {
+  const groups = osGroups();
+  const folder = groups.find(group => group.id === query.folder);
+  const open = new Map(sharedState.getOsApps().map(app => [app.key, app.url]));
+  const tile = (href, pic, text, kind) => a({ href, class: `os-tile${kind}` }, pic, span({ class: "os-icon-name" }, text));
+  const appTile = (app) => tile(open.get(app.key) || app.href, osPic(app.key, app.emoji, app.group.id), app.text, open.has(app.key) ? " os-tile-open" : "");
+  const folderTile = (group) => tile(osFolderHref(group.id), osPic(`f-${group.id}`, group.emoji, group.id), group.title, " os-tile-folder");
+  const folderIcon = (group) => a({ href: osFolderHref(group.id), class: "os-icon os-folder" },
+    span({ class: "os-folder-peek" }, ...group.items.slice(0, 4).map(item => osPic(osEntryKey(item), item.emoji, group.id))),
+    span({ class: "os-icon-name" }, group.title)
+  );
+  const appRow = (item) => {
+    const key = osEntryKey(item);
+    const about = osAbout(key);
+    return a({ href: item.href, class: "os-app", title: about || undefined },
+      osPic(key, item.emoji, folder.id),
+      span({ class: "os-app-text" },
+        span({ class: "os-icon-name" }, item.text),
+        about ? span({ class: "os-app-about" }, about) : null
+      )
+    );
+  };
+  return template(
+    i18n.osDesktop,
+    section({ class: "os-desktop" },
+      folder
+        ? [
+            h2({ class: "os-folder-title" }, osPic(`f-${folder.id}`, folder.emoji, folder.id), span(folder.title)),
+            div({ class: "os-apps" }, ...folder.items.map(appRow))
+          ]
+        : isMobileNode(getConfig())
+          ? [
+              div({ class: "os-shelf" }, ...osShelfApps(groups).map(appTile)),
+              div({ class: "os-shelf" }, ...groups.map(folderTile))
+            ]
+          : div({ class: "os-icons" }, ...groups.map(folderIcon))
+    )
+  );
+};
 
 exports.ainavHomeView = ({ recentTags = [] } = {}) => {
   const currentConfig = getConfig();
@@ -4824,13 +5045,39 @@ const inboxBotLabel = (bot) => ({
   blogs: i18n.pmBotBlogs, jobs: i18n.pmBotJobs, projects: i18n.pmBotProjects, market: i18n.pmBotMarket, shops: i18n.pmBotShops,
   political: i18n.pmBotPolitical, banking: i18n.pmBotBanking, school: i18n.pmBotSchool, industry: i18n.pmBotIndustry,
   housing: i18n.pmBotHousing, wiki: i18n.pmBotWiki, emergencies: i18n.pmBotEmergencies, podcasts: i18n.pmBotPodcasts,
-  campaigns: i18n.pmBotCampaigns, logistics: i18n.pmBotLogistics, social: i18n.pmBotSocial, invites: i18n.pmBotInvites, larp: i18n.pmBotLarp, tribes: i18n.pmBotTribes, reminders: i18n.privateReminders
+  campaigns: i18n.pmBotCampaigns, logistics: i18n.pmBotLogistics, social: i18n.pmBotSocial, invites: i18n.pmBotInvites, larp: i18n.pmBotLarp, tribes: i18n.pmBotTribes, dev: i18n.pmBotDev, reminders: i18n.privateReminders
 })[bot] || bot;
 const INBOX_BOT_ICONS = {
   blogs: '📝', jobs: '💼', projects: '💚', market: '💰', shops: '🛍️', political: '🏛️', larp: '🎭', banking: '💰', school: '🎓', industry: '🏭',
-  housing: '🏠', wiki: '📖', emergencies: '🚨', podcasts: '🎙️', campaigns: '✍', logistics: '🚚', social: '♥', invites: '🔑', tribes: '🔔', reminders: '⏰'
+  housing: '🏠', wiki: '📖', emergencies: '🚨', podcasts: '🎙️', campaigns: '✍', logistics: '🚚', social: '♥', invites: '🔑', tribes: '🔔', dev: '⌘', reminders: '⏰'
 };
 const INVITES_BOT_TITLES = { INVITE_SAVED: 'inviteSavedTitle', OPEN_SAVED: 'openSavedTitle', INVITE_JOINED: 'inviteJoinedTitle', INVITE_ARRIVED: 'openArrivedTitle' };
+const OWN_NOTICE_TITLES = {
+  BLOG_NEW: 'blogBotSentTitle', PODCAST_EPISODE: 'podcastBotSentTitle',
+  EMERGENCY_UPDATED: 'emergencyBotSentTitle', EMERGENCY_RESOLVED: 'emergencyBotSentTitle',
+  WIKI_EDITED: 'wikiBotSentTitle', WIKI_RESTORED: 'wikiBotSentTitle',
+  CAMPAIGN_UPDATED: 'campaignBotSentTitle', CAMPAIGN_ACHIEVED: 'campaignBotSentTitle', CAMPAIGN_RAISED: 'campaignBotSentTitle',
+  LOGISTICS_UPDATED: 'logisticsBotSentTitle', LOGISTICS_CLOSED: 'logisticsBotSentTitle',
+  LOGISTICS_BOOKED: 'logisticsBotYouBookedTitle', LOGISTICS_CANCELLED: 'logisticsBotYouCancelledTitle',
+  LOGISTICS_CONFIRMED: 'logisticsBotYouConfirmedTitle', LOGISTICS_REJECTED: 'logisticsBotYouRejectedTitle', LOGISTICS_DELIVERED: 'logisticsBotYouDeliveredTitle',
+  BANKING_UBI_PAID: 'bankingBotYouPaidUbiTitle', WALLET_PAYMENT: 'bankingBotYouPaidTitle',
+  HOUSING_REQUESTED: 'housingBotYouRequestedTitle', HOUSING_CANCELLED: 'housingBotYouCancelledTitle', HOUSING_UNAVAILABLE: 'housingBotUnavailableSentTitle',
+  SCHOOL_ENROLLED: 'schoolBotYouEnrolledTitle', SCHOOL_INVITED: 'schoolBotYouInvitedTitle', SCHOOL_ADMITTED: 'schoolBotYouAdmittedTitle',
+  SCHOOL_CERTIFICATE: 'schoolBotYouCertifiedTitle', SCHOOL_PASSED: 'schoolBotYouPassedTitle', SCHOOL_LESSON_NEW: 'schoolBotLessonSentTitle',
+  INDUSTRY_APPLICATION: 'industryBotYouAppliedTitle', INDUSTRY_INVITED: 'industryBotYouInvitedTitle', INDUSTRY_ADMITTED: 'industryBotAdmittedSentTitle',
+  INDUSTRY_DISSOLVED: 'industryBotDissolvedTitle', INDUSTRY_BUILD_APPROVED: 'industryBotBuildApprovedTitle', INDUSTRY_DISTRIBUTED: 'industryBotYouDistributedTitle',
+  MARKET_SOLD: 'marketBotYouBoughtTitle', SHOP_SOLD: 'shopsBotYouBoughtTitle',
+  JOB_SUBSCRIBED: 'jobsBotYouSubscribedTitle', JOB_UNSUBSCRIBED: 'jobsBotYouUnsubscribedTitle',
+  PROJECT_FOLLOWED: 'projectsBotYouFollowedTitle', PROJECT_UNFOLLOWED: 'projectsBotYouUnfollowedTitle', PROJECT_PLEDGE: 'projectsBotYouPledgedTitle',
+  DEV_PATCH: 'devBotYouUploadedTitle', DEV_PATCH_REPORT: 'devBotYouReportedTitle', DEV_PATCH_TASK: 'devBotYouTaskTitle'
+};
+const OWN_NOTICE_GROUPS = new Set([
+  'BLOG_NEW', 'PODCAST_EPISODE', 'EMERGENCY_UPDATED', 'EMERGENCY_RESOLVED', 'WIKI_EDITED', 'WIKI_RESTORED',
+  'CAMPAIGN_UPDATED', 'CAMPAIGN_ACHIEVED', 'CAMPAIGN_RAISED', 'LOGISTICS_UPDATED', 'LOGISTICS_CLOSED',
+  'HOUSING_UNAVAILABLE', 'SCHOOL_LESSON_NEW', 'INDUSTRY_APPLICATION', 'INDUSTRY_DISSOLVED'
+]);
+const NOTICE_FACT_RE = /\[(?:[^\[\]]|\[[^\]]*\])*\]\(\/[^)\s]*\)|\d[\d.,]*\s*ECO\b|\btx\s+\S+/g;
+const noticeFacts = (text) => (String(text || '').match(NOTICE_FACT_RE) || []).filter(f => !f.includes('](/author/')).join(' · ');
 const inboxBotSender = (bot) => [INBOX_BOT_ICONS[bot], inboxBotLabel(bot)].filter(Boolean).join(' ');
 exports.INBOX_BOT_ORDER = INBOX_BOT_ORDER;
 exports.inboxBotLabel = inboxBotLabel;
@@ -4855,7 +5102,7 @@ const inboxGroupsOf = (messagesRaw, { userId, readKeys = [], archivedKeys = [], 
     archived: messages.filter(isArchived),
     notifications: messages.filter(m => isNotification(m) && !isArchived(m) && (!isSent(m) || isReminder(m) || isSelfNotice(m))),
     mailing: messages.filter(m => isList(m) && !isArchived(m)),
-    unread: messages.filter(m => isToUser(m) && !read.has(String(m.key)) && !archived.has(String(m.key))),
+    unread: messages.filter(m => isToUser(m) && (!isSent(m) || isSelfNotice(m)) && !read.has(String(m.key)) && !archived.has(String(m.key))),
     sent: messages.filter(m => isSent(m) && !isReminder(m) && !isSelfNotice(m) && !isArchived(m)),
     inbox: received.filter(m => !isReminder(m)),
     pms: received.filter(m => !isNotification(m) && !isList(m))
@@ -4894,7 +5141,8 @@ exports.privateView = async (messagesInput, filter, decrypted = null, notice = '
   const botSenderByKey = new Map(messages.filter(isSelfNotice).map(m => [String(m.key), inboxBotSender(inboxBotOf(m.value.content))]))
   const isArchived = m => archivedKeys.has(String(m?.key))
   const toUserKeys = new Set(messages.filter(isToUser).map(m => String(m.key)))
-  const isUnreadKey = (key) => toUserKeys.has(String(key)) && !readKeys.has(String(key)) && !archivedKeys.has(String(key))
+  const incomingKeys = new Set(messages.filter(m => isToUser(m) && (!isSent(m) || isSelfNotice(m))).map(m => String(m.key)))
+  const isUnreadKey = (key) => incomingKeys.has(String(key)) && !readKeys.has(String(key)) && !archivedKeys.has(String(key))
   const msgByKey = new Map(messages.map(m => [String(m.key), m]))
   const kindChipOf = (key) => {
     const m = msgByKey.get(String(key))
@@ -4993,7 +5241,7 @@ exports.privateView = async (messagesInput, filter, decrypted = null, notice = '
       ),
       isSelf ? null : renderCallButton(replyId, { upper: true, cls: 'pm-btn' }),
       extra || null,
-      toUserKeys.has(String(key)) && !archivedKeys.has(String(key)) ? form({ method: 'POST', action: `/inbox/${readKeys.has(String(key)) ? 'unread' : 'read'}/${encodeURIComponent(key)}`, class: 'pm-action-form' },
+      incomingKeys.has(String(key)) && !archivedKeys.has(String(key)) ? form({ method: 'POST', action: `/inbox/${readKeys.has(String(key)) ? 'unread' : 'read'}/${encodeURIComponent(key)}`, class: 'pm-action-form' },
         button({ type: 'submit', class: 'pm-btn read-btn' }, String(readKeys.has(String(key)) ? i18n.inboxMarkUnread : i18n.inboxMarkRead).toUpperCase())
       ) : null,
       toUserKeys.has(String(key)) ? form({ method: 'POST', action: `/inbox/${archivedKeys.has(String(key)) ? 'unarchive' : 'archive'}/${encodeURIComponent(key)}`, class: 'pm-action-form' },
@@ -5461,25 +5709,45 @@ exports.privateView = async (messagesInput, filter, decrypted = null, notice = '
   }
 
   function HousingBotCard({ subjectU, sentAt, from, toLinks, text, key, msgSize }) {
-    const myId = (config.keys && config.keys.id) ? config.keys.id : ''
-    const mine = String(from) === String(myId)
-    const titleMap = mine
-      ? {
-          HOUSING_REQUESTED: i18n.housingBotYouRequestedTitle || 'You have requested a place.',
-          HOUSING_CANCELLED: i18n.housingBotYouCancelledTitle || 'You have cancelled a request.',
-          HOUSING_UNAVAILABLE: i18n.housingBotUnavailableSentTitle || 'You have told the people who requested this place.'
-        }
-      : {
-          HOUSING_REQUESTED: i18n.housingBotRequestedTitle || 'Somebody has requested one of your places.',
-          HOUSING_CANCELLED: i18n.housingBotCancelledTitle || 'A request on one of your places was cancelled.',
-          HOUSING_UNAVAILABLE: i18n.housingBotUnavailableTitle || 'A place you requested is no longer available.'
-        }
+    const titleMap = {
+      HOUSING_REQUESTED: i18n.housingBotRequestedTitle || 'Somebody has requested one of your places.',
+      HOUSING_CANCELLED: i18n.housingBotCancelledTitle || 'A request on one of your places was cancelled.',
+      HOUSING_UNAVAILABLE: i18n.housingBotUnavailableTitle || 'A place you requested is no longer available.'
+    }
     const title = titleMap[subjectU] || (i18n.pmBotHousing || 'HousingBot')
     return div(
       { class: 'pm-card housing-bot-notification thread-level-0' },
       headerLine({ sentAt, from, toLinks, subject: title, msgKey: key, msgSize }),
       h2({ class: 'pm-title' }, `🏠 ${i18n.pmBotHousing || 'HousingBot'} · ${title}`),
       div({ class: 'message-text', [RAW_HTML]: sanitizeHtml(clickableLinks(text || '')) }),
+      actions({ key, replyId: from, subjectRaw: title, text })
+    )
+  }
+
+  function DevBotCard({ subjectU, sentAt, from, toLinks, text, key, msgSize }) {
+    const titleMap = {
+      DEV_PATCH: i18n.devBotPatchTitle,
+      DEV_PATCH_SENT: i18n.devBotYouUploadedTitle,
+      DEV_PATCH_REPORT: i18n.devBotReportTitle,
+      DEV_PATCH_TASK: i18n.devBotTaskTitle
+    }
+    const title = titleMap[subjectU] || i18n.pmBotDev
+    return div(
+      { class: 'pm-card dev-bot-notification thread-level-0' },
+      headerLine({ sentAt, from, toLinks, subject: title, msgKey: key, msgSize }),
+      h2({ class: 'pm-title' }, `${inboxBotSender('dev')} · `, titleLink(firstHref(text), title)),
+      div({ class: 'message-text', [RAW_HTML]: sanitizeHtml(clickableLinks(text || '')) }),
+      actions({ key, replyId: from, subjectRaw: title, text })
+    )
+  }
+
+  function OwnNoticeCard({ bot, title, sentAt, from, toLinks, text, key, msgSize }) {
+    const facts = noticeFacts(text)
+    return div(
+      { class: 'pm-card own-bot-notification thread-level-0' },
+      headerLine({ sentAt, from, toLinks, subject: title, msgKey: key, msgSize }),
+      h2({ class: 'pm-title' }, `${inboxBotSender(bot)} · `, titleLink(firstHref(facts), title)),
+      facts ? div({ class: 'message-text', [RAW_HTML]: sanitizeHtml(clickableLinks(facts)) }) : null,
       actions({ key, replyId: from, subjectRaw: title, text })
     )
   }
@@ -5596,7 +5864,9 @@ exports.privateView = async (messagesInput, filter, decrypted = null, notice = '
             const text = content.text || ''
             const sentAt = new Date(content.sentAt || msg.timestamp)
             const fromResolved = author
-            const toIds = isNotification(msg) ? [] : Array.isArray(content.to) ? content.to : []
+            const others = Array.isArray(content.to) ? content.to.filter(addr => addr !== userId) : []
+            const ownTitle = author === userId && others.length ? i18n[OWN_NOTICE_TITLES[subjectU]] : null
+            const toIds = ownTitle ? (OWN_NOTICE_GROUPS.has(subjectU) ? [] : others) : isNotification(msg) ? [] : Array.isArray(content.to) ? content.to : []
             const toLinks = toIds.some(addr => addr !== userId) ? toIds.map(addr => linkAuthor(addr)) : []
             const level = threadLevel(subjectRaw)
             const msgSize = msgSizeBytes(msg)
@@ -5630,6 +5900,9 @@ exports.privateView = async (messagesInput, filter, decrypted = null, notice = '
               )
             }
 
+            if (ownTitle) {
+              return OwnNoticeCard({ bot: inboxBotOf(content), title: ownTitle, sentAt, from: fromResolved, toLinks, text, key: msg.key, msgSize })
+            }
             if (subjectU === 'JOB_MATCH') {
               return JobsBotCard({ sentAt, from: fromResolved, toLinks, text, key: msg.key, msgSize })
             }
@@ -5665,6 +5938,9 @@ exports.privateView = async (messagesInput, filter, decrypted = null, notice = '
             }
             if (subjectU === 'HOUSING_REQUESTED' || subjectU === 'HOUSING_CANCELLED' || subjectU === 'HOUSING_UNAVAILABLE') {
               return HousingBotCard({ subjectU, sentAt, from: fromResolved, toLinks, text, key: msg.key, msgSize })
+            }
+            if (subjectU.startsWith('DEV_PATCH')) {
+              return DevBotCard({ subjectU, sentAt, from: fromResolved, toLinks, text, key: msg.key, msgSize })
             }
             if (subjectU === 'TRIBE_ACTIVITY') {
               return TribesBotCard({ sentAt, from: fromResolved, toLinks, text, key: msg.key, msgSize })

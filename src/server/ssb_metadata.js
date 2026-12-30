@@ -166,7 +166,7 @@ async function printMetadata(mode, modeColor = colors.cyan, httpPort = 3000, htt
   console.log(`- Multiverse: ${multiverse.length ? multiverse.join(', ') : 'disabled'}`);
   if (hasHttp) {
     const en = (() => { try { return require('../client/assets/translations/i18n').en || {}; } catch (_) { return {}; } })();
-    const uxNames = { blocks: en.uxModeMenus, ainav: en.uxModeAINav, chats: en.uxModeChats, feed: en.uxModeFeed, phone: en.phoneTitle, rooms: en.roomsTitle };
+    const uxNames = { blocks: en.uxModeMenus, os: en.uxModeOS, ainav: en.uxModeAINav, chats: en.uxModeChats, feed: en.uxModeFeed, phone: en.phoneTitle, rooms: en.roomsTitle };
     const wishNames = { whole: en.settingsWishWhole, mutuals: en.settingsWishMutuals, 'only-lan': en.settingsWishOnlyLan, local: en.settingsWishLocal };
     const workflow = (() => {
       try {

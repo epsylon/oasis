@@ -91,7 +91,7 @@ module.exports = ({ cooler, cryptoModel, tribesModel }) => {
         continue;
       }
       if (b.k === 'tc-collab') {
-        collabMsgs.push({ sub: b.sub, target: b.target, author: m.value.author, ts: m.value.timestamp || 0, seq: m.value.sequence || 0, option: b.option, on: b.on, category: b.category });
+        collabMsgs.push({ sub: b.sub, target: b.target, author: m.value.author, ts: m.value.timestamp || 0, seq: m.value.sequence || 0, option: b.option, on: b.on, category: b.category, status: b.status });
         continue;
       }
       if (b.k !== 'tribe-content') continue;
@@ -114,7 +114,7 @@ module.exports = ({ cooler, cryptoModel, tribesModel }) => {
     for (const t of tombRequests) { const orig = content.get(t.target); if (orig && t.author === orig.author) tombstoned.add(t.target); }
 
     const collabByRoot = new Map();
-    const getCB = (root) => { if (!collabByRoot.has(root)) collabByRoot.set(root, { vote: new Map(), attend: new Map(), assign: new Map(), refeed: new Set(), opinion: new Map() }); return collabByRoot.get(root); };
+    const getCB = (root) => { if (!collabByRoot.has(root)) collabByRoot.set(root, { vote: new Map(), attend: new Map(), assign: new Map(), refeed: new Set(), opinion: new Map(), status: [] }); return collabByRoot.get(root); };
     for (const cm of collabMsgs) {
       if (!content.has(cm.target)) continue;
       const a = getCB(vg.rootOf(cm.target));
@@ -123,11 +123,12 @@ module.exports = ({ cooler, cryptoModel, tribesModel }) => {
       else if (cm.sub === 'assign') { const p = a.assign.get(cm.author); if (!p || cm.ts >= p.ts) a.assign.set(cm.author, { on: cm.on !== false, ts: cm.ts }); }
       else if (cm.sub === 'refeed') { a.refeed.add(cm.author); }
       else if (cm.sub === 'opinion' && cm.category) { if (!a.opinion.has(cm.author)) a.opinion.set(cm.author, cm.category); }
+      else if (cm.sub === 'status' && VALID_STATUSES.includes(cm.status)) { a.status.push({ author: cm.author, status: cm.status, ts: cm.ts }); }
     }
 
     const items = new Map();
     const tipOf = new Map();
-    const EMPTY = { vote: new Map(), attend: new Map(), assign: new Map(), refeed: new Set(), opinion: new Map() };
+    const EMPTY = { vote: new Map(), attend: new Map(), assign: new Map(), refeed: new Set(), opinion: new Map(), status: [] };
 
     for (const root of vg.roots) {
       const contentTip = vg.tipOf(root);
@@ -152,6 +153,11 @@ module.exports = ({ cooler, cryptoModel, tribesModel }) => {
       const asg = new Set(Array.isArray(lb.assignees) ? lb.assignees : []);
       for (const [au, st] of a.assign) { if (st.on) asg.add(au); else asg.delete(au); }
       item.assignees = [...asg];
+
+      if (body.contentType === 'task' && item.status !== 'CLOSED') {
+        let statusTs = tipNode.ts || 0;
+        for (const st of a.status) { if (asg.has(st.author) && st.ts >= statusTs) { item.status = st.status; statusTs = st.ts; } }
+      }
 
       const rf = new Set(Array.isArray(lb.refeeds_inhabitants) ? lb.refeeds_inhabitants : []);
       for (const au of a.refeed) rf.add(au);
@@ -347,7 +353,12 @@ module.exports = ({ cooler, cryptoModel, tribesModel }) => {
 
     async updateStatus(contentId, status) {
       if (!VALID_STATUSES.includes(status)) throw new Error('Invalid status. Must be OPEN, CLOSED, or IN-PROGRESS');
-      return this.update(contentId, { status });
+      const client = await openSsb();
+      const item = await this.getById(contentId);
+      if (!item) throw new Error('Content not found');
+      if (item.author === client.id) return this.update(contentId, { status }, item);
+      if (item.contentType !== 'task' || item.status === 'CLOSED' || !(Array.isArray(item.assignees) && item.assignees.includes(client.id))) throw new Error('Not assigned');
+      return wrapAndPublishContent(item.rootId, { k: 'tc-collab', sub: 'status', rootId: item.rootId, target: item.id, status });
     },
 
     async castVote(votationId, optionIndex) {

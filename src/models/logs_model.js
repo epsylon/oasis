@@ -23,7 +23,7 @@ const FILTER_WINDOWS = {
 
 const ACTION_TYPES = new Set([
   'post', 'about', 'contact', 'feed', 'bookmark', 'image', 'audio', 'video',
-  'document', 'torrent', 'file', 'event', 'task', 'taskAssign',
+  'document', 'torrent', 'file', 'event', 'task', 'taskAssign', 'taskStatus', 'devPatch',
   'votes', 'vote', 'report', 'tribe', 'chat', 'chatMessage', 'pad', 'padEntry', 'room', 'roomMember',
   'forum', 'market', 'job', 'project', 'industry', 'industryBuild', 'pixelia', 'map', 'mapMarker',
   'shop', 'shopProduct', 'curriculum', 'gameScore',
@@ -75,6 +75,8 @@ const ACTION_PHRASES = {
   event: 'created an event',
   task: 'created a task',
   taskAssign: 'updated a task assignment',
+  taskStatus: 'changed the status of a task',
+  devPatch: 'shared a patch',
   votes: 'participated in a vote',
   vote: 'cast a vote',
   report: 'submitted a report',

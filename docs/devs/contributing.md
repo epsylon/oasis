@@ -24,4 +24,25 @@ Please run the test suite before writing a commit, because if there are errors t
 maintainers won't be able to merge your patch. Please ask for help if the tests
 are giving you any trouble.
 
+## Sharing patches inside Oasis
+
+The Developer module (`/dev`) opens on COMMUNITY, where any inhabitant can
+upload a patch and download the ones made by others. A patch is the output of
+`git diff` on a copy of the code:
+
+    git diff > my-change.patch
+
+Upload it with a title and a description. To try a patch made by someone else,
+download it and apply it on your own copy:
+
+    git apply their-change.patch
+
+A patch can answer a report or a task: open it and use **Upload Patch** there,
+and both will link to each other. From a patch you can also open a report or
+create a task about it. DeveloperBot tells each side in the inbox.
+
+Community patches are not part of the code that Oasis runs. A patch can only
+touch the files that the Developer module shows, has to be text, and can weigh
+up to 512 KB and touch up to 50 files.
+
 [github-flow]: https://guides.github.com/introduction/flow/

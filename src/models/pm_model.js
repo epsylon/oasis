@@ -46,7 +46,8 @@ const INBOX_BOTS = {
   logistics: ['LOGISTICS_UPDATED', 'LOGISTICS_CLOSED', 'LOGISTICS_BOOKED', 'LOGISTICS_CANCELLED', 'LOGISTICS_CONFIRMED', 'LOGISTICS_REJECTED', 'LOGISTICS_DELIVERED'],
   social: ['SOCIAL_SUPPORTED'],
   invites: ['INVITE_SAVED', 'OPEN_SAVED', 'INVITE_JOINED', 'INVITE_ARRIVED'],
-  tribes: ['TRIBE_ACTIVITY']
+  tribes: ['TRIBE_ACTIVITY'],
+  dev: ['DEV_PATCH', 'DEV_PATCH_SENT', 'DEV_PATCH_REPORT', 'DEV_PATCH_TASK']
 };
 const BOT_BY_SUBJECT = new Map();
 for (const [bot, subjects] of Object.entries(INBOX_BOTS)) for (const s of subjects) BOT_BY_SUBJECT.set(s, bot);
@@ -56,6 +57,30 @@ const botOf = (content) => {
   if (isReminderSubject(c.subject)) return 'reminders';
   if (c.meta && c.meta.type === 'project-pledge') return 'projects';
   return BOT_BY_SUBJECT.get(String(c.subject || '').toUpperCase()) || null;
+};
+const NOTICE_BURST_MS = 60 * 1000;
+const isOwnNotice = (m, userId) => {
+  const c = (m && m.value && m.value.content) || {};
+  const bot = botOf(c);
+  return m.value.author === userId && !!bot && bot !== 'reminders' && Array.isArray(c.to) && c.to.some(id => id !== userId);
+};
+const sentAtOf = (m) => Date.parse(m.value.content.sentAt || '') || Number(m.timestamp) || 0;
+const ownNoticeBursts = (posts, userId) => {
+  const leaderOf = new Map();
+  const members = new Map();
+  const last = new Map();
+  const own = posts.filter(m => isOwnNotice(m, userId)).sort((a, b) => sentAtOf(a) - sentAtOf(b));
+  for (const m of own) {
+    const k = `${m.value.content.subject}|${m.value.content.text}`;
+    const at = sentAtOf(m);
+    const prev = last.get(k);
+    const leader = prev && at - prev.at <= NOTICE_BURST_MS ? prev.leader : m.key;
+    last.set(k, { at, leader });
+    leaderOf.set(m.key, leader);
+    if (!members.has(leader)) members.set(leader, []);
+    members.get(leader).push(m);
+  }
+  return { leaderOf, members };
 };
 const mutedBots = (cfg) => {
   const c = cfg || {};
@@ -219,7 +244,7 @@ module.exports = ({ cooler }) => {
         deletedAt: new Date().toISOString(),
         private: true
       };
-      const tombstoneRecps = isAuthor
+      const tombstoneRecps = isAuthor && !botOf(content)
         ? uniqueRecps([userId, author, ...originalRecps])
         : uniqueRecps([userId]);
       const publishAsync = util.promisify(ssbClient.private.publish);
@@ -283,11 +308,23 @@ module.exports = ({ cooler }) => {
       cache.version += raw.length ? 1 : 0;
       const tombed = tombedKeys(cache, userId);
       const lookup = longText.lookupIn(cache.chunks);
-      return Array.from(cache.posts.values())
-        .filter(m => m && m.key && (includeDeleted || !tombed.has(m.key)))
-        .map(m => longText.hasChunks(m.value.content)
-          ? { ...m, value: { ...m.value, content: longText.resolveField(m.value.content, 'text', m.value.author, lookup) } }
-          : m);
+      const posts = Array.from(cache.posts.values()).filter(m => m && m.key);
+      const resolved = (m) => longText.hasChunks(m.value.content)
+        ? { ...m, value: { ...m.value, content: longText.resolveField(m.value.content, 'text', m.value.author, lookup) } }
+        : m;
+      if (includeDeleted) return posts.map(resolved);
+      const { leaderOf, members } = ownNoticeBursts(posts, userId);
+      const shown = (m) => {
+        if (!leaderOf.has(m.key)) return !tombed.has(m.key);
+        return leaderOf.get(m.key) === m.key && !members.get(m.key).some(x => tombed.has(x.key));
+      };
+      const withBurstRecps = (m) => {
+        const burst = members.get(m.key);
+        if (!burst || burst.length < 2) return m;
+        const to = uniqueRecps([userId, ...burst.flatMap(x => x.value.content.to)]);
+        return { ...m, value: { ...m.value, content: { ...m.value.content, to } } };
+      };
+      return posts.filter(shown).map(withBurstRecps).map(resolved);
     },
 
     async listPams() {

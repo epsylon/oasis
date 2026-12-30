@@ -24,7 +24,7 @@ module.exports = ({ cooler, pmModel }) => {
     return fallback;
   };
 
-  const TASK_TYPES = ['task', 'taskOpinion', 'taskAssign', 'taskReminderSent', 'tombstone'];
+  const TASK_TYPES = ['task', 'taskOpinion', 'taskAssign', 'taskStatus', 'taskReminderSent', 'tombstone'];
 
   const getAllMessages = async (ssbClient) => readTyped(ssbClient, TASK_TYPES, { limit: logLimit });
 
@@ -38,6 +38,7 @@ module.exports = ({ cooler, pmModel }) => {
     const nodes = new Map();
     const opinionMsgs = [];
     const assignMsgs = [];
+    const statusMsgs = [];
 
     for (const m of messages) {
       const k = m.key;
@@ -48,6 +49,7 @@ module.exports = ({ cooler, pmModel }) => {
       if (c.type === 'tombstone') continue;
       if (c.type === 'taskOpinion') { opinionMsgs.push({ target: c.target, author: v.author, category: c.category }); continue; }
       if (c.type === 'taskAssign') { assignMsgs.push({ target: c.target, author: v.author, on: c.on !== false, ts: v.timestamp || m.timestamp || 0 }); continue; }
+      if (c.type === 'taskStatus') { statusMsgs.push({ target: c.target, author: v.author, status: normalizeStatus(c.status, null), ts: v.timestamp || m.timestamp || 0 }); continue; }
       if (c.type !== 'task') continue;
 
       const ts = v.timestamp || m.timestamp || 0;
@@ -63,6 +65,9 @@ module.exports = ({ cooler, pmModel }) => {
 
     const assignByRoot = new Map();
     for (const as of assignMsgs) { if (!nodes.has(as.target)) continue; const r = rootOf(as.target); if (!assignByRoot.has(r)) assignByRoot.set(r, new Map()); const m2 = assignByRoot.get(r); const p = m2.get(as.author); if (!p || as.ts >= p.ts) m2.set(as.author, { on: as.on, ts: as.ts }); }
+
+    const statusByRoot = new Map();
+    for (const st of statusMsgs) { if (!st.status || !nodes.has(st.target)) continue; const r = rootOf(st.target); if (!statusByRoot.has(r)) statusByRoot.set(r, []); statusByRoot.get(r).push(st); }
 
     const resolveGroup = (root) => {
       const contentTip = contentTipOf(root);
@@ -85,7 +90,11 @@ module.exports = ({ cooler, pmModel }) => {
       for (const [au, st] of (assignByRoot.get(root) || new Map())) { if (st.on) asg.add(au); else if (au !== creator) asg.delete(au); }
       const assignees = [...asg];
 
-      return { contentTip, contentNode, opinions, voters, assignees };
+      let status = contentNode ? contentNode.c.status : undefined;
+      let statusTs = contentNode ? contentNode.ts : 0;
+      if (status !== 'CLOSED') for (const st of (statusByRoot.get(root) || [])) { if (asg.has(st.author) && st.ts >= statusTs) { status = st.status; statusTs = st.ts; } }
+
+      return { contentTip, contentNode, opinions, voters, assignees, status };
     };
 
     const tipByRoot = new Map();
@@ -99,7 +108,8 @@ module.exports = ({ cooler, pmModel }) => {
     const opinions = agg ? agg.opinions : (c.opinions || {});
     const voters = agg ? agg.voters : (Array.isArray(c.opinions_inhabitants) ? c.opinions_inhabitants : []);
     const assignees = agg ? agg.assignees : (Array.isArray(c.assignees) ? c.assignees : []);
-    const status = c.status === 'OPEN' && moment(c.endTime).isBefore(now) ? 'CLOSED' : c.status;
+    const current = (agg && agg.status) || c.status;
+    const status = current === 'OPEN' && moment(c.endTime).isBefore(now) ? 'CLOSED' : current;
     return {
       id: node.key,
       rootId,
@@ -176,7 +186,9 @@ module.exports = ({ cooler, pmModel }) => {
       const keys = Object.keys(updatedData || {}).filter(k => updatedData[k] !== undefined);
       if (keys.length === 1 && keys[0] === 'assignees') return this.toggleAssignee(taskId);
 
-      const tipId = await currentTipId(ssb, taskId);
+      const idx = buildIndex(await getAllMessages(ssb));
+      const root = idx.rootOf(taskId);
+      const tipId = idx.tipByRoot.get(root) || taskId;
       const old = await new Promise((res, rej) =>
         ssb.get(tipId, (err, msg) => err || !msg ? rej(new Error('Task not found')) : res(msg))
       );
@@ -219,7 +231,7 @@ module.exports = ({ cooler, pmModel }) => {
         newVisibility = normalizeVisibility(updatedData.isPublic);
       }
 
-      let newStatus = c.status;
+      let newStatus = idx.resolveGroup(root).status || c.status;
       if (updatedData.status !== undefined) {
         const normalized = normalizeStatus(updatedData.status, null);
         if (!normalized) throw new Error('Invalid status');
@@ -250,7 +262,13 @@ module.exports = ({ cooler, pmModel }) => {
     async updateTaskStatus(taskId, status) {
       const normalized = String(status || '').toUpperCase();
       if (!['OPEN', 'IN-PROGRESS', 'CLOSED'].includes(normalized)) throw new Error('Invalid status');
-      return this.updateTaskById(taskId, { status: normalized });
+      const ssb = await openSsb();
+      const task = await this.getTaskById(taskId);
+      if (task.author === ssb.id) return this.updateTaskById(taskId, { status: normalized });
+      if (task.status === 'CLOSED') throw new Error('Cannot edit a closed task');
+      if (!task.assignees.includes(ssb.id)) throw new Error('Not assigned');
+      const content = { type: 'taskStatus', target: task.rootId, status: normalized, createdAt: new Date().toISOString() };
+      return new Promise((res, rej) => ssb.publish(content, (err, result) => err ? rej(err) : res(result)));
     },
 
     async getTaskById(taskId) {

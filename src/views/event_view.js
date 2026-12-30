@@ -5,7 +5,7 @@ const { renderPhotoGallery, renderGalleryFields, imagesOf, isVideoEntry } = requ
 const { renderIntervalBlock } = require("./calendars_view");
 const moment = require("../server/node_modules/moment");
 const { config } = require("../server/SSB_server.js");
-const { renderStyledText, safeExternalHref } = require("../backend/renderStyledText");
+const { renderStyledText, safeExternalHref, placeLink } = require("../backend/renderStyledText");
 const { renderMapEmbed } = require("./maps_view");
 const { renderEncryptedChip, renderClearnetSelector, renderClearnetSwitch, renderTribeOriginChip, renderScopeChip } = require("./clearnet_view");
 
@@ -508,10 +508,7 @@ exports.singleEventView = async (event, filter, comments = [], params = {}) => {
   if (price > 0) pushRow(i18n.eventPriceLabel, `${price.toFixed(6)} ECO`);
   pushRow(i18n.eventAttendees, String(attendees.length));
   const linkedCalendar = params.linkedCalendar;
-  if (linkedCalendar && linkedCalendar.rootId) pushRow(i18n.linkedCalendarLabel, a({ href: `/calendars/${encodeURIComponent(linkedCalendar.rootId)}`, class: "internal-link" },
-    span({ class: "internal-link-kind" }, String(i18n.linkedCalendarLabel).toUpperCase()),
-    span({ class: "internal-link-id" }, linkedCalendar.title || "\u2014")
-  ));
+  if (linkedCalendar && linkedCalendar.rootId) pushRow(i18n.linkedCalendarLabel, placeLink(`/calendars/${encodeURIComponent(linkedCalendar.rootId)}`, "calendars", linkedCalendar.title, linkedCalendar.rootId));
 
   const subscriptionOpts = event.subscription ? { target: event.id, scope: "events", subscribed: event.subscription.subscribed === true, count: event.subscription.count, isOwner: isEventOwner, returnTo: returnToSelf } : null;
   const eventSide = div({ class: "tribe-side" },
