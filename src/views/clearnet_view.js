@@ -502,7 +502,7 @@ const renderClearnetPage = ({ title, ogTitle, ogDescription = '', ogImage = null
     ? `<div class="cn-brand-block"><a class="cn-brand-link" href="${cnWithLang('/c', langOverride)}">${brandInner}</a><div class="cn-header-stats">${statsLine}</div></div>`
     : `<a class="cn-brand-block cn-brand-link" href="${cnWithLang('/c', langOverride)}">${brandInner}</a>`;
   return `<!DOCTYPE html>
-<html lang="${lang}">
+<html lang="${lang}" dir="${mv().textDirection(lang)}">
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
@@ -632,7 +632,7 @@ const clearnetPdfViewer = (state, { title: t = '', back = '', embed = false } = 
 const renderClearnetPdfEmbed = (state, { title: t = '', back = '' } = {}) => {
   const lang = escapeHtml(mv().getLanguage ? mv().getLanguage() : 'en');
   return `<!DOCTYPE html>
-<html lang="${lang}" class="pdf-embed-root">
+<html lang="${lang}" dir="${mv().textDirection(lang)}" class="pdf-embed-root">
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1"/>

@@ -1,4 +1,5 @@
 const pull = require('../server/node_modules/pull-stream');
+const nameCache = require('../backend/nameCache');
 const { readTyped, CONTENT_TYPES, requestScope, authorActivity } = require('./typed_log');
 const { isContentVisibleTo } = require('./content_visibility');
 const models = require("../models/main_models");
@@ -158,13 +159,14 @@ module.exports = ({ cooler, tribesModel = null, dataModel = null }) => {
 
       if (filter === 'all' || filter === 'TOP KARMA' || filter === 'TOP ACTIVITY' || filter === 'TOP INACTIVITY' || filter === 'TOP ECO') {
         let users = (await listAllBase(ssbClient, ids)).slice();
-        if (filter !== 'TOP ACTIVITY' && filter !== 'TOP INACTIVITY') {
+        if (!search && filter !== 'TOP ACTIVITY' && filter !== 'TOP INACTIVITY') {
           users = filterInactive(users);
         }
         if (search) {
           const q = search.toLowerCase();
           users = users.filter(u =>
             (u.name || '').toLowerCase().includes(q) ||
+            nameCache.tagged(u.id, u.name || '').toLowerCase().includes(q) ||
             (u.description || '').toLowerCase().includes(q) ||
             (u.id || '').toLowerCase().includes(q)
           );

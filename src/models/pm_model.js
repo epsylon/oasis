@@ -47,7 +47,7 @@ const INBOX_BOTS = {
   social: ['SOCIAL_SUPPORTED'],
   invites: ['INVITE_SAVED', 'OPEN_SAVED', 'INVITE_JOINED', 'INVITE_ARRIVED'],
   tribes: ['TRIBE_ACTIVITY'],
-  dev: ['DEV_PATCH', 'DEV_PATCH_SENT', 'DEV_PATCH_REPORT', 'DEV_PATCH_TASK']
+  dev: ['DEV_PATCH', 'DEV_PATCH_SENT', 'DEV_PATCH_REPORT', 'DEV_PATCH_TASK', 'DEV_PATCH_VERIFIED']
 };
 const BOT_BY_SUBJECT = new Map();
 for (const [bot, subjects] of Object.entries(INBOX_BOTS)) for (const s of subjects) BOT_BY_SUBJECT.set(s, bot);
@@ -292,14 +292,14 @@ module.exports = ({ cooler }) => {
           continue;
         }
         cache.authorByKey.set(k, v.author);
-        if (c.type === 'post' || c.type === 'pam') {
-          const to = Array.isArray(c.to) ? c.to : [];
+        if (c.type === 'pam' || (c.type === 'post' && typeof c.text === 'string')) {
+          const to = (Array.isArray(c.to) ? c.to : []).filter(id => typeof id === 'string');
           cache.recpsByKey.set(k, to);
           const author = v.author;
           if (author === userId || to.includes(userId)) {
             (c.type === 'pam' ? cache.pams : cache.posts).set(k, {
               key: k,
-              value: { author, content: c },
+              value: { author, content: { ...c, to, subject: typeof c.subject === 'string' ? c.subject : '', sentAt: typeof c.sentAt === 'string' ? c.sentAt : undefined } },
               timestamp: v.timestamp || tsIn
             });
           }

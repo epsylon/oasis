@@ -1,5 +1,6 @@
 const { readTyped } = require('../models/typed_log')
 const { getConfig } = require('../configs/config-manager.js')
+const { WORD_CHARS } = require('../backend/word_chars')
 
 const logLimit = getConfig().ssbLogStream?.limit || 1000
 
@@ -44,7 +45,8 @@ async function openSsb() {
 const clip = (s, n) => String(s || '').slice(0, n)
 const squash = s => String(s || '').replace(/\s+/g, ' ').trim()
 const compact = s => squash(clip(s, 160))
-const normalize = s => String(s || '').toLowerCase().replace(/\s+/g, ' ').replace(/[^\p{L}\p{N}\s]+/gu, '').trim()
+const NOT_WORD_RE = new RegExp(`[^${WORD_CHARS}\\s]+`, 'g')
+const normalize = s => String(s || '').toLowerCase().replace(/\s+/g, ' ').replace(NOT_WORD_RE, '').trim()
 
 function fieldsForSnippet(type, c) {
   if (type === 'aiExchange') return [c?.question, clip(squash(c?.answer || ''), 120)]
@@ -109,8 +111,8 @@ async function buildContext(maxItems = 100) {
 const fs = require('fs')
 const VECTORS_FILE = 'AI-vectors.json'
 const VECTORS_MAX = 4000
-const RATING_WEIGHT = 0.03
-const VOTE_WEIGHT = 0.02
+const SUPPORT_WEIGHT = 0.02
+const SUPPORT_MAX = 5
 const CONTEXT_MIN_SCORE = 0.35
 const DIRECT_ANSWER_MIN = 0.92
 
@@ -162,6 +164,25 @@ async function listExchanges() {
 
 const netVotes = (votes, key) => { const per = votes.get(key); if (!per) return 0; let n = 0; for (const v of per.values()) n += v; return n }
 
+const sameAnswer = (ex) => `${normalize(ex.question)}\n${normalize(ex.answer)}`
+
+const supportOf = (exchanges, votes) => {
+  const sides = new Map()
+  for (const ex of exchanges) {
+    const pair = sameAnswer(ex)
+    const side = sides.get(pair) || { approvers: new Set(), objectors: new Set() }
+    side.approvers.add(ex.author)
+    for (const [voter, vote] of votes.get(ex.key) || []) (vote > 0 ? side.approvers : side.objectors).add(voter)
+    sides.set(pair, side)
+  }
+  return (ex) => {
+    const side = sides.get(sameAnswer(ex))
+    const approvers = side ? side.approvers.size : 0
+    const net = approvers - (side ? side.objectors.size : 0)
+    return { approvers, objectors: approvers - net, support: net, bonus: SUPPORT_WEIGHT * Math.max(-SUPPORT_MAX, Math.min(SUPPORT_MAX, net)) }
+  }
+}
+
 async function rankExchanges(question, { embed, cosine, k = 5, excludeAuthors = null } = {}) {
   const listed = await listExchanges()
   const votes = listed.votes
@@ -169,6 +190,7 @@ async function rankExchanges(question, { embed, cosine, k = 5, excludeAuthors = 
     ? listed.exchanges.filter(ex => !excludeAuthors.has(String(ex.author)))
     : listed.exchanges
   if (!exchanges.length) return []
+  const backed = supportOf(exchanges, votes)
   const scored = []
   if (typeof embed === 'function' && typeof cosine === 'function') {
     const qv = await embed(question).catch(() => null)
@@ -185,7 +207,8 @@ async function rankExchanges(question, { embed, cosine, k = 5, excludeAuthors = 
           dirty = true
         }
         const sim = cosine(qv, v)
-        scored.push({ ...ex, similarity: sim, votes: netVotes(votes, ex.key), score: sim + RATING_WEIGHT * ex.rating + VOTE_WEIGHT * Math.max(-5, Math.min(5, netVotes(votes, ex.key))) })
+        const { approvers, objectors, support, bonus } = backed(ex)
+        scored.push({ ...ex, similarity: sim, votes: netVotes(votes, ex.key), approvers, objectors, support, score: sim + bonus })
       }
       if (dirty) {
         const keep = new Set(newest.map(x => x.key))
@@ -202,11 +225,13 @@ async function rankExchanges(question, { embed, cosine, k = 5, excludeAuthors = 
       const hits = terms.filter(t => text.includes(t)).length
       if (!hits) continue
       const sim = normalize(ex.question) === want ? 1 : hits / Math.max(1, terms.length)
-      scored.push({ ...ex, similarity: sim, votes: netVotes(votes, ex.key), score: sim + RATING_WEIGHT * ex.rating + VOTE_WEIGHT * Math.max(-5, Math.min(5, netVotes(votes, ex.key))) })
+      const { approvers, objectors, support, bonus } = backed(ex)
+      scored.push({ ...ex, similarity: sim, votes: netVotes(votes, ex.key), approvers, objectors, support, score: sim + bonus })
     }
   }
-  scored.sort((a, b) => b.score - a.score)
-  return scored.filter(x => x.similarity >= CONTEXT_MIN_SCORE).slice(0, k)
+  scored.sort((a, b) => b.score - a.score || b.ts - a.ts)
+  const seen = new Set()
+  return scored.filter(x => x.similarity >= CONTEXT_MIN_SCORE && x.support >= 1 && !seen.has(sameAnswer(x)) && seen.add(sameAnswer(x))).slice(0, k)
 }
 
 async function rankContext(question, opts = {}) {
@@ -217,8 +242,16 @@ async function rankContext(question, opts = {}) {
 async function getBestTrainedAnswer(question, opts = {}) {
   const top = await rankExchanges(question, { ...opts, k: 1 })
   const best = top[0]
-  if (!best || best.similarity < DIRECT_ANSWER_MIN || best.votes < 0) return null
-  return { answer: String(best.answer || '').trim(), ctx: [`Q: ${compact(best.question)}`], key: best.key }
+  if (!best || best.similarity < DIRECT_ANSWER_MIN) return null
+  return { answer: String(best.answer || '').trim(), ctx: [`Q: ${compact(best.question)}`], key: best.key, approvers: best.approvers, objectors: best.objectors }
+}
+
+async function supportFor(key) {
+  const { exchanges, votes } = await listExchanges()
+  const ex = exchanges.find(found => found.key === key)
+  if (!ex) return null
+  const { approvers, objectors } = supportOf(exchanges, votes)(ex)
+  return { approvers, objectors }
 }
 
 async function exportFineTuning({ system = '' } = {}) {
@@ -235,4 +268,4 @@ async function exportFineTuning({ system = '' } = {}) {
   return lines.join('\n') + (lines.length ? '\n' : '')
 }
 
-module.exports = { fieldsForSnippet, buildContext, clip, publishExchange, publishExchangeVote, getBestTrainedAnswer, rankContext, rankExchanges, listExchanges, exportFineTuning, useCooler, DIRECT_ANSWER_MIN, CONTEXT_MIN_SCORE }
+module.exports = { fieldsForSnippet, buildContext, clip, publishExchange, publishExchangeVote, getBestTrainedAnswer, rankContext, rankExchanges, listExchanges, supportFor, exportFineTuning, useCooler, DIRECT_ANSWER_MIN, CONTEXT_MIN_SCORE }

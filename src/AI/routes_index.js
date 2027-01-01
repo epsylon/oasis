@@ -1,5 +1,4 @@
-const path = require('path')
-const fs = require('fs')
+const { wordsOf, holds, wordScorer, crowdOf, vectorStore } = require('./matching')
 
 const ROUTES = [
   { path: '/blogs',         mod: 'blogsMod',   description: 'blogs, blog posts, articles, written entries, long posts, public writing' },
@@ -41,7 +40,7 @@ const ROUTES = [
   { path: '/larp/test',        mod: 'larpMod', description: 'will test, psychological test, take house test, assigned to house, find my house, profile questions' },
   { path: '/chats',         mod: 'chatsMod',    description: 'chats, messaging, encrypted rooms, group conversations' },
   { path: '/pads',          mod: 'padsMod',     description: 'pads, collaborative editor, shared notes, encrypted documents' },
-  { path: '/rooms',         mod: 'roomsMod',    description: 'rooms, audio rooms, voice rooms, group audio, talk together, live conversation, salas, salas de audio' },
+  { path: '/rooms',         mod: 'roomsMod',    description: 'rooms, audio rooms, voice rooms, group audio, talk together, live conversation' },
   { path: '/wiki',          mod: 'wikiMod',     description: 'wiki, knowledge base, shared pages, articles, documentation, glossary, versioned pages' },
   { path: '/campaigns',     mod: 'campaignsMod', description: 'campaigns, petitions, signatures, sign a petition, collect signatures, change.org, goal, supporters' },
   { path: '/podcasts',      mod: 'podcastsMod', description: 'podcasts, podcast channels, episodes, audio series, video series, listen, subscribe to a podcast, download a whole podcast' },
@@ -117,16 +116,21 @@ const ROUTES = [
   { path: '/cv',            mod: null,      description: 'cv, curriculum, resume, my profile, skills, experiences' },
   { path: '/backup',        mod: 'backupMod',  description: 'backup, export keys, import keys, recovery kit, full copy of my data, restore on another device, encrypted backup' },
   { path: '/cipher',        mod: 'cipherMod',  description: 'cipher, encrypt, decrypt, password, vault' },
-  { path: '/dev',           mod: 'devMod',     description: 'community patches, code made by the community, upload a patch, download a patch, propose a change to the code' },
+  { path: '/dev',           mod: 'devMod',      description: 'developer, code of Oasis, tree of versions and branches, branches made by the community, verify a branch, apply a branch on this node' },
+  { path: '/dev/community', mod: 'devMod',      description: 'community patches, upload a patch, download a patch, propose a change to the code' },
+  { path: '/dev/rules',     mod: 'devMod',      description: 'rules to share code, how to make a branch, steps to contribute code' },
   { path: '/dev/files',     mod: 'devMod',     description: 'source code, oasis codebase, file tree, browse files, read the code' },
   { path: '/dev/search',    mod: 'devMod',     description: 'grep the codebase, find a function, find a string in source files' },
   { path: '/dev/map',       mod: 'devMod',     description: 'module map, which file implements a module, models views routes tests' },
   { path: '/stats',         mod: null,   description: 'stats, statistics, KPIs, metrics, dashboard, carbon footprint' },
   { path: '/peers',         mod: null,   description: 'peers, connections, network, nodes, who am I connected to, LAN, refresh discovery, export peer list, import peer list, remove idle' },
+  { path: '/peers?filter=connections', mod: null, description: 'connections of this node right now, open links, peers I am connected to, connection list' },
+  { path: '/peers?filter=lan', mod: null, description: 'peers on my local network, nodes found nearby, LAN discovery' },
+  { path: '/peers?filter=health', mod: null, description: 'health of the peers, how each pub or peer is doing, reachable, failing, unreachable, outdated peers, forget unreachable' },
   { path: '/invites',       mod: 'invitesMod', description: 'invites, pub invitations, join code, follow PUB, federations, federated networks, import pubs, export pubs, unreachable pubs, redeem tribe invite code, join tribe by code, redeem course code, join school course by code, accept invitation' },
   { path: '/graphos',       mod: 'graphosMod', description: 'graphos, network map, visualization, relationship graph' },
   { path: '/modules',       mod: null,         description: 'modules, features, enable disable plugins, settings' },
-  { path: '/settings',      mod: null,         description: 'settings, preferences, language, theme, configuration' },
+  { path: '/settings',      mod: null,         description: 'settings, preferences, change the language, change the theme, configuration' },
   { path: '/changelog',     mod: null,         description: 'changelog, what is new, release notes, changes in this version, latest updates of Oasis, version history' },
   { path: '/favorites',     mod: 'favoritesMod', description: 'favorites, starred items, saved content, my bookmarks audios videos images documents files pads rooms chats calendars maps torrents' },
   { path: '/favorites?filter=recent', mod: 'favoritesMod', description: 'recent favorites, latest starred items' },
@@ -140,147 +144,110 @@ const ROUTES = [
   { path: '/stats?filter=ALL',  mod: null, description: 'global stats, network kpis, total carbon footprint, total inhabitants, network size' },
   { path: '/stats?filter=MINE', mod: null, description: 'my stats, my carbon footprint, my activity numbers, personal kpis' },
   { path: '/tribes/create', mod: 'tribesMod',   description: 'create tribe, new tribe, new group, start community, create private room' },
-  { path: '/chats',         mod: 'chatsMod',    description: 'create chat, new chat, start conversation, new encrypted room' },
-  { path: '/pads',          mod: 'padsMod',     description: 'create pad, new pad, new collaborative document, start shared note' },
-  { path: '/rooms?filter=create', mod: 'roomsMod', description: 'create room, new room, open an audio room, start a voice room, crear sala' },
+  { path: '/chats?filter=create', mod: 'chatsMod', description: 'create chat, new chat, start conversation, new encrypted room' },
+  { path: '/pads?filter=create', mod: 'padsMod', description: 'create pad, new pad, new collaborative document, start shared note' },
+  { path: '/rooms?filter=create', mod: 'roomsMod', description: 'create room, new room, open an audio room, start a voice room' },
   { path: '/wiki?filter=create', mod: 'wikiMod', description: 'create wiki page, new wiki page, write article, document knowledge' },
   { path: '/campaigns?filter=CREATE', mod: 'campaignsMod', description: 'start a campaign, create a petition, collect signatures for a cause' },
   { path: '/podcasts?filter=CREATE', mod: 'podcastsMod', description: 'create podcast, new podcast channel, start a podcast, publish episodes' },
   { path: '/logistics?filter=CREATE', mod: 'logisticsMod', description: 'offer a ride, request a ride, offer transport, need to move something, publish a shipment, new route' },
   { path: '/mailing?filter=CREATE', mod: 'mailingMod', description: 'create mailing list, new mailing list, open a list, closed encrypted list' },
   { path: '/emergencies?filter=CREATE', mod: 'emergenciesMod', description: 'create emergency, raise emergency, raise alert, warn the network, report outage' },
-  { path: '/calendars',     mod: 'calendarsMod', description: 'create calendar, new calendar, start schedule' },
-  { path: '/maps',          mod: 'mapsMod',     description: 'create map, new map, new offline map' },
-  { path: '/events',        mod: 'eventsMod',   description: 'create event, new event, schedule meetup' },
-  { path: '/projects',      mod: 'projectsMod', description: 'create project, new project, start crowdfunding' },
+  { path: '/calendars?filter=create', mod: 'calendarsMod', description: 'create calendar, new calendar, start schedule' },
+  { path: '/maps?filter=create', mod: 'mapsMod', description: 'create map, new map, new offline map' },
+  { path: '/events?filter=create', mod: 'eventsMod', description: 'create event, new event, schedule meetup' },
+  { path: '/projects?filter=CREATE', mod: 'projectsMod', description: 'create project, new project, start crowdfunding' },
   { path: '/school?filter=create', mod: 'schoolMod', description: 'create course, new course, teach a class, offer lessons' },
   { path: '/industry?filter=CREATE', mod: 'industryMod', description: 'create facility, new factory, new workshop, found a cooperative, means of manufacturing' },
   { path: '/housing?filter=CREATE', mod: 'housingMod', description: 'publish a place, offer accommodation, list a home, new housing listing, host someone' },
-  { path: '/jobs',          mod: 'jobsMod',     description: 'create job, post job offer, new vacancy, hire' },
-  { path: '/market',        mod: 'marketMod',  description: 'create market item, sell something, new auction, list for sale' },
-  { path: '/shops',         mod: 'shopsMod',    description: 'create shop, open store, new vendor, list products' },
-  { path: '/tasks',         mod: 'tasksMod',    description: 'create task, new todo, new assignment' },
-  { path: '/reports',       mod: 'reportsMod', description: 'create report, file bug, report issue, report abuse' }
+  { path: '/jobs?filter=CREATE', mod: 'jobsMod', description: 'create job, post job offer, new vacancy, hire' },
+  { path: '/market?filter=create', mod: 'marketMod', description: 'create market item, sell something, new auction, list for sale' },
+  { path: '/shops?filter=create', mod: 'shopsMod', description: 'create shop, open store, new vendor, list products' },
+  { path: '/tasks?filter=create', mod: 'tasksMod', description: 'create task, new todo, new assignment' },
+  { path: '/reports?filter=create', mod: 'reportsMod', description: 'create report, file bug, report issue, report abuse' }
 ]
 
-const CACHE_FILE = path.join(__dirname, 'embeddings', 'routes_cache.json')
+const keyOf = (route) => route.path.split(/[?#]/)[0].split('/')[1]
+const OPTIONS = 3
+const NEAR = { floor: 0.35, min: 0.6, clear: 0.07, lift: 0.15, rest: 1 }
+const WORDED = { floor: 0.15, min: 0.6, clear: 0.2, lift: 0, rest: 0.5 }
+const NAME_HIT = 0.75
+const MODULES = new Map()
+for (const route of ROUTES) if (!MODULES.has(keyOf(route))) MODULES.set(keyOf(route), route.mod || null)
 
-let cache = null
+const nearScorer = vectorStore('AI-routes-vectors.json')
 
-const buildCacheKey = () => ROUTES.map(r => r.path + '|' + r.description).join('\n')
-
-const loadCache = () => {
-  try {
-    if (!fs.existsSync(CACHE_FILE)) return null
-    const data = JSON.parse(fs.readFileSync(CACHE_FILE, 'utf8'))
-    if (data.key === buildCacheKey() && Array.isArray(data.entries)) return data.entries
-    return null
-  } catch (_) {
-    return null
+const nameScorer = (query, worded) => {
+  const asked = wordsOf(query)
+  return {
+    score: (name) => Math.max(worded ? worded(name) : 0, holds(wordsOf(name), asked) ? NAME_HIT : 0),
+    alone: (name) => holds(asked, wordsOf(name))
   }
 }
 
-const saveCache = (entries) => {
-  try {
-    fs.mkdirSync(path.dirname(CACHE_FILE), { recursive: true })
-    fs.writeFileSync(CACHE_FILE, JSON.stringify({ key: buildCacheKey(), entries }, null, 2), 'utf8')
-  } catch (_) {}
-}
+const textOf = (value) => typeof value === 'string' ? value.trim() : ''
+const byScore = (a, b) => b.score - a.score
 
-const ensureIndex = async ({ embed }) => {
-  if (cache) return cache
-  const cached = loadCache()
-  if (cached) { cache = cached; return cache }
-  const entries = []
-  for (const r of ROUTES) {
-    const vec = await embed(r.description)
-    if (!vec) return null
-    entries.push({ path: r.path, mod: r.mod, vector: vec })
+const modulesOf = ({ places, isModuleEnabled }) => {
+  const named = new Map((Array.isArray(places) ? places : []).map(place => [place.key, place]))
+  const found = new Map()
+  for (const route of ROUTES) {
+    if (route.mod && typeof isModuleEnabled === 'function' && !isModuleEnabled(route.mod)) continue
+    const key = keyOf(route)
+    const place = named.get(key) || {}
+    const name = textOf(place.name)
+    const about = textOf(place.about)
+    if (!found.has(key)) found.set(key, { key, mod: route.mod || null, name, about: name && about ? `${name}: ${about}` : about, routes: [] })
+    found.get(key).routes.push(route)
   }
-  cache = entries
-  saveCache(entries)
-  return cache
+  return [...found.values()]
 }
 
-const dot = (a, b) => {
-  let s = 0
-  const n = Math.min(a.length, b.length)
-  for (let i = 0; i < n; i++) s += a[i] * b[i]
-  return s
+const describedOf = (modules) => [...new Set(modules.flatMap(m => [m.about, ...m.routes.map(route => route.description)]).filter(Boolean))]
+const namedOf = (modules) => [...new Set(modules.flatMap(m => [m.name, m.key]).filter(Boolean))]
+
+const pageOf = (m, pages, about, { alone, clear }) => {
+  const root = pages.find(page => page.path === `/${m.key}`)
+  if (!root) return pages[0]
+  if (alone) return root
+  const [best, next] = pages.filter(page => page !== root)
+  const rivals = Math.max(root.score, about, next ? next.score : 0)
+  return best && best.score - rivals >= clear ? best : root
 }
 
-const descriptionByPath = (p) => {
-  const r = ROUTES.find(x => x.path === p)
-  return r ? r.description : ''
+const rank = (modules, named, score, { clear, lift, rest }) => {
+  const seen = modules.map(m => {
+    const pages = m.routes.map(route => ({ path: route.path, score: score(route.description) })).sort(byScore)
+    const about = score(m.about)
+    return { m, pages, about, score: Math.max(about, pages[0].score) }
+  })
+  const crowd = crowdOf(seen.map(found => found.score))
+  return seen.map(({ m, pages, about, score: told }) => {
+    const alone = named.alone(m.name) || named.alone(m.key)
+    const found = Math.max(named.score(m.name), named.score(m.key), told - crowd >= lift ? rest * told : 0)
+    return { key: m.key, mod: m.mod, path: pageOf(m, pages, about, { alone, clear }).path, score: found }
+  }).sort(byScore)
 }
 
-const dedupeByPath = (list) => {
-  const seen = new Set()
-  const out = []
-  for (const item of list) {
-    if (seen.has(item.path)) continue
-    seen.add(item.path)
-    out.push(item)
+const settle = (ranked, { floor, min, clear }) => {
+  const options = ranked.filter(found => found.score >= floor).slice(0, OPTIONS)
+  const [first, second] = ranked
+  const jump = options.length && first.score >= min && (!second || first.score - second.score >= clear) ? first.path : null
+  return { jump, options }
+}
+
+const resolve = async (query, { places, isModuleEnabled, embed } = {}) => {
+  const asked = String(query || '').trim()
+  const modules = modulesOf({ places, isModuleEnabled })
+  const described = describedOf(modules)
+  const worded = wordScorer(asked, [...namedOf(modules), ...described])
+  const near = asked && typeof embed === 'function' ? await nearScorer(asked, described, embed) : null
+  const named = nameScorer(asked, worded)
+  if (near) {
+    const found = settle(rank(modules, named, near, NEAR), NEAR)
+    if (found.options.length) return found
   }
-  return out
+  return worded ? settle(rank(modules, named, worded, WORDED), WORDED) : { jump: null, options: [] }
 }
 
-const resolveBest = async (queryVector, { isModuleEnabled, threshold = 0.4, embed } = {}) => {
-  const idx = await ensureIndex({ embed })
-  if (!idx) return null
-  let best = null
-  for (const entry of idx) {
-    if (entry.mod && typeof isModuleEnabled === 'function' && !isModuleEnabled(entry.mod)) continue
-    const score = dot(queryVector, entry.vector)
-    if (!best || score > best.score) best = { path: entry.path, score }
-  }
-  if (!best || best.score < threshold) return null
-  return best
-}
-
-const resolveTopK = async (queryVector, { isModuleEnabled, threshold = 0.35, embed } = {}, k = 5) => {
-  const idx = await ensureIndex({ embed })
-  if (!idx) return []
-  const all = []
-  for (const entry of idx) {
-    if (entry.mod && typeof isModuleEnabled === 'function' && !isModuleEnabled(entry.mod)) continue
-    const score = dot(queryVector, entry.vector)
-    if (score < threshold) continue
-    all.push({ path: entry.path, mod: entry.mod, score, description: descriptionByPath(entry.path) })
-  }
-  all.sort((a, b) => b.score - a.score)
-  return dedupeByPath(all).slice(0, Math.max(1, k|0))
-}
-
-const KEYWORD_STOPWORDS = new Set([
-  'the', 'this', 'that', 'these', 'those', 'and', 'for', 'with', 'from', 'into', 'about', 'want', 'show', 'see', 'find', 'give', 'get', 'go', 'my', 'me', 'to', 'of', 'in', 'on', 'at', 'an', 'is', 'are', 'do', 'does',
-  'week', 'year', 'month', 'today', 'tomorrow', 'now', 'next', 'last',
-  'el', 'la', 'los', 'las', 'un', 'una', 'unos', 'unas', 'de', 'del', 'este', 'esta', 'esto', 'estos', 'estas', 'ese', 'esa', 'eso', 'que', 'quiero', 'ver', 'buscar', 'dame', 'ir', 'mi', 'mis', 'lo', 'se', 'al', 'en', 'con', 'para', 'por',
-  'semana', 'mes', 'hoy', 'ahora', 'proximo', 'próximo', 'proxima', 'próxima', 'ultimo', 'último', 'ultima', 'última',
-  'els', 'les', 'uns', 'unes', 'dels', 'aquest', 'aquesta', 'aquests', 'aquestes', 'això', 'aquell', 'aquella', 'vull', 'veure', 'cercar', 'anar', 'meu', 'meva', 'meus', 'meves', 'amb', 'per', 'als', 'on', 'què', 'com',
-  'setmana', 'avui', 'ara', 'proper', 'propera', 'darrer', 'darrera',
-  'os', 'as', 'unha', 'unhas', 'do', 'da', 'dos', 'das', 'isto', 'iso', 'estes', 'quero', 'miña', 'miñas', 'meu', 'meus', 'no', 'na', 'nos', 'nas', 'co', 'coa', 'onde', 'como',
-  'hoxe', 'agora'
-])
-
-const resolveKeywordTopK = ({ isModuleEnabled } = {}, query, k = 8) => {
-  let tokens = String(query || '').toLowerCase().split(/[^a-z0-9À-ſ]+/).filter(t => t && t.length >= 2)
-  const meaningful = tokens.filter(t => !KEYWORD_STOPWORDS.has(t))
-  if (meaningful.length) tokens = meaningful
-  if (!tokens.length) return []
-  const all = []
-  for (const entry of ROUTES) {
-    if (entry.mod && typeof isModuleEnabled === 'function' && !isModuleEnabled(entry.mod)) continue
-    const haystack = (entry.description || '').toLowerCase() + ' ' + entry.path.toLowerCase()
-    let hits = 0
-    for (const t of tokens) {
-      if (haystack.includes(t)) hits += 1
-    }
-    if (hits === 0) continue
-    all.push({ path: entry.path, mod: entry.mod, score: hits / tokens.length, description: entry.description })
-  }
-  all.sort((a, b) => b.score - a.score)
-  return dedupeByPath(all).slice(0, Math.max(1, k|0))
-}
-
-module.exports = { ROUTES, ensureIndex, resolveBest, resolveTopK, resolveKeywordTopK }
+module.exports = { ROUTES, MODULES, resolve }

@@ -142,6 +142,10 @@ The main idea behind this implementation is to enable distributed learning gener
 
 Our AI is trained with content from the OASIS network and its purpose is to take action and obtain answers to individual, but also global, problems.
 
+You can also mention **@42** in anything you publish (a feed, a comment, a forum reply...) and choose where the answer goes: only for you, or published below your message for everyone to read.
+
+  ![SNH](https://solarnethub.com/git/oasis-ai-mention.png "SolarNET.HuB")
+
  + https://wiki.solarnethub.com/socialnet/ai
 
 ----------

@@ -2,6 +2,9 @@
   "themes": {
     "current": "Dark-SNH"
   },
+  "dev": {
+    "minVerifications": 5
+  },
   "ux": {
     "current": "os"
   },

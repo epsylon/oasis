@@ -34,7 +34,7 @@ const getThemeConfig = () => {
 };
 
 const settingsView = (params) => {
-  const { version, aiPrompt, aiExportCount = 0, blobCache = null, fediverseAccount, telegramAccount = null, telegramLogin = null, peertubeAccount = null, nextcloudAccount = null, verification = null, rebuild = null } = params;
+  const { version, aiPrompt, aiModel = true, aiExportCount = 0, blobCache = null, fediverseAccount, telegramAccount = null, telegramLogin = null, peertubeAccount = null, nextcloudAccount = null, verification = null, rebuild = null } = params;
   const currentThemeConfig = getThemeConfig();
   const theme = currentThemeConfig.themes?.current || "Dark-SNH";
   const currentConfig = getConfig();
@@ -262,10 +262,10 @@ const settingsView = (params) => {
     modOn('ai') ? section({ id: "ai" },
       div({ class: "tags-header" },
         h2(i18n.aiTitle),
-        p(i18n.aiSettingsDescription),
+        aiModel ? p(i18n.aiSettingsDescription) : null,
         form(
           { action: "/settings/ai", method: "POST" },
-          input({
+          aiModel ? [input({
             type: "text",
             id: "ai_prompt",
             name: "ai_prompt",
@@ -273,7 +273,7 @@ const settingsView = (params) => {
             value: aiPrompt,
             maxlength: "128",
             required: true
-          }), br(),
+          }), br()] : null,
           label({ for: "aiSuggestions", class: "lan-checkbox-label" },
             input({
               type: "checkbox",

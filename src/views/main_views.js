@@ -43,7 +43,7 @@ const userLinkLabel = (feedId, knownName) => {
   let kn = (knownName && String(knownName).trim()) || '';
   if (kn === id || /^@[A-Za-z0-9+/_-]{43}=\.ed25519$/.test(kn)) kn = '';
   const name = kn || nameCache.get(id);
-  if (name && name.length) return '@' + name;
+  if (name && name.length) return '@' + nameCache.tagged(id, name);
   return id;
 };
 
@@ -1415,23 +1415,18 @@ const aiNavResultsView = ({ query, results }) => {
   const title = i18n.aiNavResultsTitle || 'AI navigation results';
   const safeQuery = String(query || '').trim();
   const safeResults = Array.isArray(results) ? results : [];
+  const groups = osGroups();
   const fmtScore = (s) => {
     const n = Number(s);
     return Number.isFinite(n) ? `${Math.round(n * 100)}%` : '—';
   };
-  const routeLabel = (p) => {
-    const [base, qs] = String(p || '').split('?');
-    let label = decodeURIComponent(base).replace(/^\//, '').replace(/\//g, ' · ');
-    try {
-      const filter = new URLSearchParams(qs || '').get('filter');
-      if (filter) label += ` · ${filter}`;
-    } catch (_) {}
-    return label.toUpperCase();
+  const routeLabel = (r) => {
+    const [base, qs] = String(r.path || '').split('?');
+    const inner = decodeURIComponent(base).split('/').slice(2);
+    let filter = null;
+    try { filter = new URLSearchParams(qs || '').get('filter'); } catch (_) {}
+    return [(osAppOf(r.key, groups) || {}).text || r.key, ...inner, filter].filter(Boolean).join(' · ').toUpperCase();
   };
-  const splitTerms = (desc) => String(desc || '')
-    .split(/[,;]/)
-    .map(s => s.trim())
-    .filter(Boolean);
   return exports.template(
     title,
     section(
@@ -1444,8 +1439,13 @@ const aiNavResultsView = ({ query, results }) => {
             safeResults.map(r => div({ class: 'ai-nav-result-card card-section' },
               div({ class: 'card-field' },
                 span({ class: 'card-label' }, `${(i18n.aiNavResultMatch || 'Match').toUpperCase()}: ${fmtScore(r.score)}`),
-                span({ class: 'card-value' }, a({ href: r.path, class: 'filter-btn' }, routeLabel(r.path)))
-              )
+                form({ method: 'POST', action: '/ai/ask/choose', class: 'card-value' },
+                  input({ type: 'hidden', name: 'q', value: safeQuery }),
+                  input({ type: 'hidden', name: 'path', value: r.path }),
+                  button({ type: 'submit', class: 'filter-btn' }, routeLabel(r))
+                )
+              ),
+              osAbout(r.key) ? p(osAbout(r.key)) : null
             ))
           )
         : p(i18n.aiNavResultsEmpty || 'No matching routes. Try /search instead.')
@@ -1456,6 +1456,12 @@ exports.aiNavResultsView = aiNavResultsView;
 
 const i18nBase = require("../client/assets/translations/i18n");
 let selectedLanguage = "en";
+const RIGHT_TO_LEFT = new Set(["ar"]);
+const pageLanguage = () => {
+  const lang = i18nBase[selectedLanguage] ? selectedLanguage : "en";
+  return { lang, dir: RIGHT_TO_LEFT.has(lang) ? "rtl" : "ltr" };
+};
+exports.textDirection = (lang) => RIGHT_TO_LEFT.has(String(lang || "")) ? "rtl" : "ltr";
 let i18n = {};
 Object.assign(i18n, i18nBase[selectedLanguage]);
 exports.getLanguage = () => (i18nBase[selectedLanguage] ? selectedLanguage : 'en');
@@ -1659,7 +1665,7 @@ exports.renderPdfViewer = renderPdfViewer;
 exports.pdfEmbedView = (state, { title: docTitle = "", back = "" } = {}) => {
   const theme = getConfig().themes.current || "Dark-SNH";
   return doctypeString + html(
-    { lang: i18nBase[selectedLanguage] ? selectedLanguage : "en", class: "pdf-embed-root" },
+    { ...pageLanguage(), class: "pdf-embed-root" },
     head(
       title(docTitle || "PDF"),
       link({ rel: "stylesheet", href: `/assets/styles/style.css?v=${assetVersion()}` }),
@@ -3027,7 +3033,7 @@ const OS_ABOUT_KEYS = {
   peers: "peerConnectionsIntro", activity: "activityDesc", trending: "exploreTrending", opinions: "shareYourOpinions",
   feed: "FeedshareYourOpinions", blogs: "blogDescription", maps: "mapDescription", chats: "modulesChatsDescription",
   audios: "audioDescription", bookmarks: "bookmarkDescription", documents: "documentDescription", images: "imageDescription",
-  videos: "videoDescription", mastodon: "fediverseDescription"
+  videos: "videoDescription", mastodon: "fediverseDescription", search: "searchDescriptionLabel", inbox: "privateDescription"
 };
 const osAppKey = (path) => {
   const kind = (String(path || "").split("/")[1] || "").toLowerCase();
@@ -3068,6 +3074,17 @@ const osAppOf = (key, groups) => {
 const osAbout = (key) => {
   const text = i18n[OS_ABOUT_KEYS[key] || `${key}Description`];
   return typeof text === "string" ? text : "";
+};
+exports.osPlaceOf = (href) => {
+  const key = osAppKey(String(href || "").split(/[?#]/)[0]);
+  return key ? osAppOf(key, osGroups()).href : "";
+};
+exports.osPlaces = () => {
+  const groups = osGroups();
+  return Object.keys(INTERNAL_PLACES).map(key => {
+    const app = osAppOf(key, groups);
+    return { key, name: app.text, about: osAbout(key), href: app.href };
+  });
 };
 const osQuery = () => {
   let store = null;
@@ -3111,7 +3128,7 @@ const renderOsTitleBar = (center) => {
         a({ href: OS_HOME, class: folder || app ? "os-crumb" : "os-crumb current" }, ...osLabel(OS_HOME_GLYPH, i18n.osDesktop)),
         folder ? [sep(), span({ class: "os-crumb current" }, ...osLabel(folder.emoji, folder.title))] : null,
         app && app.group ? [sep(), a({ href: osFolderHref(app.group.id), class: "os-crumb" }, ...osLabel(app.group.emoji, app.group.title))] : null,
-        app ? [sep(), span({ class: "os-crumb current" }, ...osLabel(app.emoji, app.text))] : null
+        app ? [sep(), a({ href: app.href, class: "os-crumb current" }, ...osLabel(app.emoji, app.text))] : null
       )
     ),
     center,
@@ -3167,6 +3184,96 @@ const renderOsBar = () => {
           button({ type: "submit", class: "os-task-close", title: i18n.osClose }, "✕"))
       )))
     ) : null
+  );
+};
+
+const FORM_RE = /<form\b[^>]*>[\s\S]*?<\/form>/gi;
+const THREAD_ID_RE = /value="(%[A-Za-z0-9+/]{43}=\.sha256)"/g;
+const formOf = (html, action, thread) => {
+  const wanted = new RegExp(`\\s(?:form)?action="${escapeRe(escapeFormAttr(action))}(?:\\?[^"]*)?"`, "i");
+  const ids = [...new Set(Array.isArray(thread) ? thread : [])].sort().join(" ");
+  let first = null;
+  for (const found of html.matchAll(FORM_RE)) {
+    const open = found[0].slice(0, found[0].indexOf(">") + 1);
+    if (!/\smethod="post"/i.test(open) || !wanted.test(found[0])) continue;
+    if (!first) first = found;
+    if ([...new Set([...found[0].matchAll(THREAD_ID_RE)].map(id => id[1]))].sort().join(" ") === ids) return found;
+  }
+  return first;
+};
+const DETAILS_RE = /<details\b[^>]*>|<\/details>/gi;
+const openAround = (html, at) => {
+  const around = [];
+  for (const found of html.slice(0, at).matchAll(DETAILS_RE)) found[0][1] === "/" ? around.pop() : around.push(found);
+  let out = html;
+  let moved = at;
+  for (const found of around.reverse()) {
+    if (/\sopen[\s=>]/i.test(found[0])) continue;
+    out = `${out.slice(0, found.index + 8)} open="true"${out.slice(found.index + 8)}`;
+    moved += 12;
+  }
+  return { html: out, at: moved };
+};
+const aiAsideBox = (aside) => div({ id: `ai-aside-${aside.id}`, class: "ai-aside own-content" },
+  form({ method: "POST", action: "/ai/aside/close", class: "ai-aside-close-form" },
+    input({ type: "hidden", name: "id", value: aside.id }),
+    button({ type: "submit", class: "os-task-close ai-aside-close", title: i18n.osClose }, "✕")),
+  span({ class: "ai-rating-label" }, aside.unsent === "long" ? i18n.aiAsideTooLong : aside.unsent ? i18n.aiAsideUnsent : i18n.aiAsideTitle),
+  p({ class: "ai-aside-question" }, ...renderStyledText(String(aside.question || ""))),
+  div({ class: "ai-aside-answer" }, ...renderStyledText(`@${require('../AI/identity').name}: ${String(aside.answer || "")}`))
+).outerHTML;
+const hookAiAsides = (html) => {
+  const scope = listScope();
+  if (scope && scope.method && scope.method !== "GET") return html;
+  const here = currentNavPath();
+  let out = html;
+  for (const aside of sharedState.getAiAsides()) {
+    if (!aside || aside.page !== here) continue;
+    const found = typeof aside.from === "string" && aside.from ? formOf(out, aside.from, aside.thread) : null;
+    const top = found ? null : out.match(/<main\b[^>]*>/i);
+    const head = top ? out.indexOf("</section>", top.index) : -1;
+    const spot = found ? openAround(out, found.index) : { html: out, at: head >= 0 ? head + 10 : top ? top.index + top[0].length : -1 };
+    if (spot.at >= 0) out = `${spot.html.slice(0, spot.at)}${aiAsideBox(aside)}${spot.html.slice(spot.at)}`;
+  }
+  return out;
+};
+const hookMentionPick = (html, pick) => {
+  if (!pick || typeof pick.field !== "string" || typeof pick.action !== "string") return html;
+  const found = formOf(html, pick.action, pick.thread);
+  const field = found ? found[0].match(new RegExp(`<(?:textarea|input)\\b[^>]*\\sname="${escapeRe(escapeFormAttr(pick.field))}"[^>]*>`, "i")) : null;
+  if (!field) return html;
+  const kept = new URLSearchParams(String(pick.query || ""));
+  const linkOf = (option) => { const q = new URLSearchParams(kept); q.set("keep", option.keep); q.set("pick", option.pick); return `${currentNavPath()}?${q}#mention-pick`; };
+  const options = Array.isArray(pick.options) ? pick.options : [];
+  const [before, after] = String(i18n.mentionSharedName).replace("{n}", String(pick.n)).replace("{name}", String(pick.name)).split("{options}");
+  const note = options.length
+    ? span({ id: "mention-pick", class: "mention-pick" }, before, ...options.flatMap(option => [a({ href: linkOf(option), class: "user-link mention-link" }, option.label), " "]), after || "")
+    : span({ id: "mention-pick" });
+  const spot = openAround(html, found.index + field.index);
+  return `${spot.html.slice(0, spot.at)}${note.outerHTML}${spot.html.slice(spot.at)}`;
+};
+exports.aiMentionView = ({ action, fields, token }) => {
+  const agent = require('../AI/identity');
+  const kept = Object.entries(fields || {}).flatMap(([key, value]) => (Array.isArray(value) ? value : [value]).filter(item => typeof item === "string").map(item => input({ type: "hidden", name: key, value: item })));
+  return exports.template(
+    agent.name,
+    section(
+      form({ method: "POST", action, class: "ai-mention-form" },
+        ...kept,
+        input({ type: "hidden", name: "ai42token", value: token }),
+        span({ class: "ai-says" },
+          span({ class: "ai-says-who", title: agent.id }, img({ src: agent.avatar, alt: "", class: "ai-says-avatar" }), span({ class: "ai-says-name" }, agent.name)),
+          span({ class: "ai-mention-row" },
+            span({ class: "ai-says-text" }, i18n.aiMentionTitle),
+            select({ name: "ai42" },
+              option({ value: "private", selected: true }, i18n.aiMentionPrivate),
+              option({ value: "public" }, i18n.aiMentionPublic)
+            ),
+            button({ type: "submit", class: "create-button" }, i18n.aiMentionSend)
+          )
+        )
+      )
+    )
   );
 };
 
@@ -3256,7 +3363,7 @@ const template = (titlePrefix, ...elements) => {
     const st = phoneOn() ? sharedState.getPhoneCall() : null;
     if (!st) return buildRoomBanner(here);
     if (here === '/phone') return null;
-    const nameOf = (id) => nameCache.get(id) || String(id).slice(0, 10);
+    const nameOf = (id) => nameCache.tagged(id, nameCache.get(id)) || String(id).slice(0, 10);
     const name = st.group && Array.isArray(st.peers) ? st.peers.filter(p => p.phase !== 'gone').map(p => nameOf(p.id)).join(', ') : nameOf(st.peer);
     const shell = (text, ...rest) => div({ class: bannerCls() },
       span({ class: "phone-banner-dot" }),
@@ -3325,7 +3432,7 @@ const template = (titlePrefix, ...elements) => {
     href: `/assets/themes/${theme}.css?v=${assetVersion()}`
   });
   const nodes = html(
-    { lang: i18nBase[selectedLanguage] ? selectedLanguage : "en" },
+    pageLanguage(),
     head(
       title(titlePrefix, " | Oasis"),
       link({ rel: "stylesheet", href: `/assets/styles/style.css?v=${assetVersion()}` }),
@@ -3455,7 +3562,7 @@ const template = (titlePrefix, ...elements) => {
     )
   );
   const kept = scope && scope.keepFields && typeof scope.keepFields === 'object' ? scope.keepFields : null;
-  const page = kept ? restoreFormFields(nodes.outerHTML, kept) : nodes.outerHTML;
+  const page = hookMentionPick(hookAiAsides(kept ? restoreFormFields(nodes.outerHTML, kept) : nodes.outerHTML), scope && scope.mentionPick);
   const refresh = page.includes('<textarea') ? 0 : playerEndRefresh();
   return doctypeString + (refresh ? page.replace('</head>', `<meta http-equiv="refresh" content="${refresh}"></head>`) : page);
 };
@@ -3528,7 +3635,7 @@ exports.ainavHomeView = ({ recentTags = [] } = {}) => {
   const theme = currentConfig.themes.current || "Dark-SNH";
   const placeholder = i18n.aiNavPlaceholder || 'Where do you want to go?';
   const nodes = html(
-    { lang: i18nBase[selectedLanguage] ? selectedLanguage : "en" },
+    pageLanguage(),
     head(
       title(placeholder, " | Oasis"),
       link({ rel: "stylesheet", href: `/assets/styles/style.css?v=${assetVersion()}` }),
@@ -3660,7 +3767,7 @@ const thread = (messages, spreadMap = null) => {
         lodash.get(currentMsg, "value.meta.thread.ancestorOfTarget", false)
       );
       const isBlocked = Boolean(nextMsg.value.meta.blocking);
-      const nextAuthor = lodash.get(nextMsg, "value.meta.author.name") || (typeof nextMsg?.value?.author === "string" ? (nextMsg.value.author.startsWith("@") ? nextMsg.value.author.slice(1) : nextMsg.value.author) : "Anonymous");
+      const nextAuthor = nameCache.tagged(lodash.get(nextMsg, "value.author"), lodash.get(nextMsg, "value.meta.author.name")) || (typeof nextMsg?.value?.author === "string" ? (nextMsg.value.author.startsWith("@") ? nextMsg.value.author.slice(1) : nextMsg.value.author) : "Anonymous");
       const nextSnippet = postSnippet(
         lodash.has(nextMsg, "value.content.contentWarning")
           ? lodash.get(nextMsg, "value.content.contentWarning")
@@ -4785,6 +4892,11 @@ exports.authorView = async ({
   const sideColumn = div({ class: "tribe-side profile-side" },
     img({ class: "inhabitant-photo-details", src: avatarUrl, alt: name }),
     h2({ class: "profile-side-name" }, name),
+    nameCache.tagged(feedId, name) !== name
+      ? p({ class: "profile-side-shared-name" },
+          a({ href: `/inhabitants?search=${encodeURIComponent(name)}`, class: "profile-side-shared-tag" }, userLinkLabel(feedId, name))
+        )
+      : null,
     relationshipNode,
     description !== ""
       ? div({ class: "profile-side-description", [RAW_HTML]: sanitizeHtml(renderStyledHtml(description)) })
@@ -5151,7 +5263,7 @@ exports.privateView = async (messagesInput, filter, decrypted = null, notice = '
     const [icon, text] = isList(m) ? ['✉', i18n.inboxKindList] : ['✉', i18n.inboxKindDirect]
     return span({ class: 'pm-exposition-chip pm-exposition-whole' }, span({ class: 'pm-exposition-icon' }, icon), span({ class: 'pm-exposition-text' }, text))
   }
-  const firstHref = (str) => { const m = String(str || '').match(/\]\((\/[^)\s]+)\)/); return m ? m[1] : null }
+  const firstHref = (str) => { const m = String(str || '').match(/\]\((\/(?![\/\\])[^)\s]+)\)/); return m ? m[1] : null }
 
   const linkAuthor = (id) => userLink(id)
 
@@ -5729,7 +5841,8 @@ exports.privateView = async (messagesInput, filter, decrypted = null, notice = '
       DEV_PATCH: i18n.devBotPatchTitle,
       DEV_PATCH_SENT: i18n.devBotYouUploadedTitle,
       DEV_PATCH_REPORT: i18n.devBotReportTitle,
-      DEV_PATCH_TASK: i18n.devBotTaskTitle
+      DEV_PATCH_TASK: i18n.devBotTaskTitle,
+      DEV_PATCH_VERIFIED: i18n.devBotVerifiedTitle
     }
     const title = titleMap[subjectU] || i18n.pmBotDev
     return div(
@@ -6063,7 +6176,7 @@ exports.threadView = ({ messages, spreadMap = null, hiddenRoot = false }) => {
     return template(i18n.hiddenByYou, section(p({ class: 'muted hidden-note' }, i18n.hiddenByYou)));
   }
   const rootMessage = messages[0];
-  const rootAuthorName = rootMessage.value.meta.author.name;
+  const rootAuthorName = nameCache.tagged(rootMessage.value.author, rootMessage.value.meta.author.name);
 
   const tpl = template(
     [`@${rootAuthorName}`],
@@ -6177,17 +6290,13 @@ const generatePreview = ({ previewData, contentWarning, action }) => {
 
   const previewHtml = renderStyledHtml(publishText)
 
-  const mentionCards = Object.entries(mentions)
-    .map(([_token, matches]) => {
-      const list = Array.isArray(matches) ? matches : []
-      const first = list.find((x) => x && (x.feed || x.link || x.id)) || null
-      if (!first) return null
-
+  const mentionCards = Object.values(mentions)
+    .flatMap((matches) => (Array.isArray(matches) ? matches : []).filter((x) => x && (x.feed || x.link || x.id)))
+    .map((first) => {
       const feed = ensureAt(first.feed || first.link || first.id || "")
       if (!feed) return null
 
-      const nameRaw = String(first.name || stripAt(feed) || "")
-      const nameText = nameRaw.startsWith("@") ? nameRaw : `@${nameRaw}`
+      const nameText = userLinkLabel(feed, String(first.name || "").replace(/^@+/, ""))
 
       const rel = first.rel || {}
 
@@ -6310,7 +6419,7 @@ exports.subtopicView = async (
     })
   );
 
-  const authorName = messages[messages.length - 1].value.meta.author.name;
+  const authorName = nameCache.tagged(messages[messages.length - 1].value.author, messages[messages.length - 1].value.meta.author.name);
 
   return template(
     i18n.subtopicTitle({ authorName }),

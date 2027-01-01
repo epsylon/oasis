@@ -339,8 +339,9 @@ const renderModeButtons = (filter) => div({ class: 'mode-buttons stats-mode-row'
   )
 );
 
-const renderRules = () => {
-  const points = [
+const larpRules = () => ({
+  href: '/larp?filter=rules',
+  sections: [{ title: i18n.larpRulesTitle || 'F.A.Q.', texts: [
     i18n.larpRulesEntryText,
     i18n.larpRulesOneHouseText,
     i18n.larpRulesTribeText,
@@ -350,12 +351,17 @@ const renderRules = () => {
     i18n.larpRulesWallText,
     i18n.larpRulesBotText,
     i18n.larpRulesSignText
-  ];
+  ].filter(Boolean) }]
+});
+exports.larpRules = larpRules;
+
+const renderRules = () => {
+  const [rules] = larpRules().sections;
   return div(
     { class: 'card' },
-    h2(i18n.larpRulesTitle || 'F.A.Q.'),
+    h2(rules.title),
     div({ class: 'rules-points' },
-      points.filter(Boolean).map((text, i) =>
+      rules.texts.map((text, i) =>
         div({ class: 'rules-point' },
           span({ class: 'rules-point-num' }, String(i + 1)),
           span({ class: 'rules-point-text' }, text)

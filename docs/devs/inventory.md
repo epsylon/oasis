@@ -103,6 +103,10 @@ Everything Oasis itself stores. It is all plain JSON except the keyrings, it is 
 | `ai/AI-history.json` | Your conversation with the AI. It stays here; it is never published. |
 | `ai/AI-vectors.json` | Embeddings of the approved AI exchanges of the network, so 42 can pick the ones related to a question without recomputing them. Rebuilt on demand. |
 | `ai/AI-search-vectors.json` | Embeddings of public content titles and descriptions, used by the semantic part of Search when a query has no literal match. Rebuilt on demand. |
+| `ai/AI-routes-vectors.json` | Embeddings of the names and descriptions of the places of Oasis, in your language, used by the AINav bar to find where you want to go. Rebuilt on demand. |
+| `ai/AI-knowledge-vectors.json` | Embeddings of what Oasis says about itself (module descriptions and rules, in your language), so 42 can answer questions about Oasis. Rebuilt on demand. |
+| `ai/AI-nav-choices.json` | The place you picked for each phrase when the AINav bar offered options, so the same phrase jumps there the next time. It stays here; it is never published. |
+| `ai/AI-asides.json` | Your private questions to 42 (asked by mentioning it) and their answers, shown only to you in the place where you asked until you remove them. It keeps the latest ones; it stays here and is never published. |
 | `multiverse/fediverse-accounts.json` | The Mastodon, Telegram and PeerTube accounts linked to Multiverse, including their session tokens. Treat it like a password file. |
 | `multiverse/nextcloud-account.json` | The Nextcloud connected to Multiverse: server, user, folder and the app password that lets Oasis upload files there. Treat it like a password file. |
 | `backup/oasis-backup.json` | The state of the last backup or restore, so the page can report progress after a reload. |

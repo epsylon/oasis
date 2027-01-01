@@ -1,5 +1,6 @@
 const fs = require("fs");
 const path = require("path");
+const { foldAccents } = require("../backend/word_chars");
 
 const DATA_DIR = path.join(__dirname, "data");
 const loaded = new Map();
@@ -19,7 +20,7 @@ const rivers = () => load("rivers_50m").f;
 const states = () => load("states_50m").f;
 const places = (detail) => load(detail === "high" ? "places_50m" : "places_110m").f;
 
-const fold = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
+const fold = (s) => foldAccents(String(s || "")).toLowerCase().trim();
 
 let placeIndex = null;
 const buildPlaceIndex = () => {

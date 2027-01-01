@@ -43,8 +43,9 @@ const FILTERS = [
   { key: "RULES", i18n: "industryFilterRules", title: "industryRulesTitle" }
 ]
 
-const renderIndustryRules = () => {
-  const points = [
+const industryRules = () => ({
+  href: "/industry?filter=RULES",
+  sections: [{ title: i18n.industryRulesTitle || "Rules", texts: [
     i18n.industryRulesIntro,
     i18n.industryRulesSteward,
     i18n.industryRulesMembership,
@@ -58,11 +59,16 @@ const renderIndustryRules = () => {
     i18n.industryRulesShares,
     i18n.industryRulesDistribution,
     i18n.industryRulesTreasury
-  ]
+  ].filter(Boolean) }]
+})
+exports.industryRules = industryRules
+
+const renderIndustryRules = () => {
+  const [rules] = industryRules().sections
   return div({ class: "card" },
-    h2(i18n.industryRulesTitle || "Rules"),
+    h2(rules.title),
     div({ class: "rules-points" },
-      points.filter(Boolean).map((t, i) =>
+      rules.texts.map((t, i) =>
         div({ class: "rules-point" },
           span({ class: "rules-point-num" }, String(i + 1)),
           span({ class: "rules-point-text" }, t)

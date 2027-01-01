@@ -138,6 +138,7 @@ module.exports = ({ host, port, middleware, allowHost }) => {
   middleware.forEach((m) => app.use(m));
 
   const server = require("http").createServer({ maxHeaderSize: 256 * 1024 }, app.callback()).listen({ host, port });
+  server.once("listening", () => require("../configs/applied-code").settled());
 
 
   server.on("listening", () => {

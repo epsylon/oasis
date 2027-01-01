@@ -6,6 +6,7 @@ const promisesFs = fs.promises;
 const os = require('os');
 const profiles = require('../configs/profiles');
 profiles.activate();
+require('../configs/applied-code').guard();
 const envPaths = require("../server/node_modules/env-paths");
 const {cli} = require("../client/oasis_client");
 const SSBconfig = require('../server/SSB_server.js');
@@ -21,9 +22,9 @@ const config = cli(defaultConfig, defaultConfigFile);
 if (config.debug) {
   process.env.DEBUG = "oasis,oasis:*";
 }
-let fieldsForSnippet, buildContext, clip, publishExchange, publishExchangeVote, getBestTrainedAnswer, rankContext, exportFineTuning, listAiExchanges;
+let fieldsForSnippet, buildContext, clip, publishExchange, publishExchangeVote, getBestTrainedAnswer, rankContext, exportFineTuning, listAiExchanges, supportFor;
 try {
-  ({ fieldsForSnippet, buildContext, clip, publishExchange, publishExchangeVote, getBestTrainedAnswer, rankContext, exportFineTuning, listExchanges: listAiExchanges } = require('../AI/buildAIContext.js'));
+  ({ fieldsForSnippet, buildContext, clip, publishExchange, publishExchangeVote, getBestTrainedAnswer, rankContext, exportFineTuning, listExchanges: listAiExchanges, supportFor } = require('../AI/buildAIContext.js'));
 } catch (e) {
   const noop = () => {};
   fieldsForSnippet = noop;
@@ -35,6 +36,7 @@ try {
   rankContext = async () => [];
   exportFineTuning = async () => '';
   listAiExchanges = async () => ({ exchanges: [], votes: new Map() });
+  supportFor = async () => null;
 }
 let aiLazy = null;
 const loadAi = () => {
@@ -47,11 +49,14 @@ const loadAi = () => {
 const aiClient = {
   start: () => { const a = loadAi(); if (a) a.client.start(); },
   status: async () => { const a = loadAi(); return a ? a.client.status() : { installed: false, ready: false, loading: false, error: 'model_missing' }; },
-  ask: async (opts) => { const a = loadAi(); if (!a) throw new Error('model_missing'); return a.client.ask(opts); }
+  ask: async (opts) => { const a = loadAi(); if (!a) throw new Error('model_missing'); return a.client.ask(opts); },
+  installed: () => { const a = loadAi(); return !!(a && a.client.isModelInstalled()); }
 };
 const aiIntents = {
   detect: async (q, opts) => { const a = loadAi(); return a ? a.intents.detect(q, opts) : null; },
-  run: async (key, deps) => { const a = loadAi(); return a ? a.intents.run(key, deps) : null; }
+  run: async (key, deps) => { const a = loadAi(); return a ? a.intents.run(key, deps) : null; },
+  mayAskToWrite: async (q, opts) => { const a = loadAi(); return a ? a.intents.mayAskToWrite(q, opts) : null; },
+  placeOf: (key) => { const a = loadAi(); const found = a ? a.intents.INTENTS.find(it => it.key === key) : null; return found ? found.place || found.key : null; }
 };
 const aiEmbedder = {
   isInstalled: () => { const a = loadAi(); return !!(a && a.embedder.isInstalled()); },
@@ -76,8 +81,16 @@ const aiSystemPrompt = (lang) => {
   return [
     'You are "42", the collective assistant of Oasis, a distributed, encrypted and federated social network with its own currency (ECO, also called ECOin), a universal basic income (UBI, "RBU" in Spanish) paid monthly by PUB nodes to inhabitants who claim it, tribes, a parliament, courts and many modules (market, shops, school, jobs, projects, transfers, events, chats).',
     custom,
-    `Always answer in the same language the question is written in (Spanish question, Spanish answer; English question, English answer), whatever language earlier turns used. If the language is unclear, use ${AI_LANG_NAMES[lang] || 'English'}. Be concise. Do not invent facts about the user or the network: if you do not know, say so.`
+    `Always answer in the same language the question is written in (Spanish question, Spanish answer; English question, English answer), whatever language earlier turns used. If the language is unclear, use ${AI_LANG_NAMES[lang] || 'English'}. Be concise. You are part of Oasis and run inside the inhabitant's own node. Do not invent facts about the inhabitant or the network; when you lack a fact, say only that you do not have it, without talking about yourself.`
   ].join(' ');
+};
+const AI_ROUTE = 'Classify the request of the user. Reply with exactly one word. Reply WRITE if the user asks you to write, compose, draft, translate or summarize a text for them (a letter, a poem, a message, a greeting, a story, a joke). Reply ASK if the user asks for information: a fact, a number, a status, a list, an explanation or a place.';
+const aiAsksToWrite = async (input, embedOpts) => {
+  if (await aiIntents.mayAskToWrite(input, embedOpts) === false) return false;
+  const status = await aiClient.status().catch(() => null);
+  if (!status || !status.ready) return false;
+  const said = await aiClient.ask({ system: AI_ROUTE, input, maxTokens: 32 }).catch(() => '');
+  return /^\W*write\b/i.test(String(said));
 };
 const aiHistoryTurns = (chatHistory) => chatHistory.filter(e => e && e.question && e.answer && e.source === 'model' && e.trainStatus !== 'rejected' && e.trainStatus !== 'thinking').slice(0, 6).reverse().flatMap(e => [{ type: 'user', text: String(e.question) }, { type: 'model', text: String(e.answer) }]);
 const readAiHistory = (historyPath) => { try { const h = JSON.parse(fs.readFileSync(historyPath, 'utf-8')); return Array.isArray(h) ? h : []; } catch (_) { return []; } };
@@ -86,12 +99,102 @@ const aiFailureText = (e, translations) => {
   const msg = String((e && e.message) || e || '');
   const data = e && e.response && e.response.data;
   const reason = (data && data.error) || msg;
-  if (/model_missing/.test(reason)) return translations.aiStatusMissingModel || 'The AI model is not installed.';
+  if (/model_missing/.test(reason)) return translations.aiNoModelAnswer || 'The AI model is not installed.';
   if (/not_ready|ECONNREFUSED|timeout|ECONNRESET|forbidden/i.test(reason)) return translations.aiStatusLoading || 'The AI is still loading the model. Please try again in a moment.';
   return translations.aiServerError || 'The AI could not answer. Please try again.';
 };
 const AI_DEBUG = process.env.OASIS_DEBUG === '1' || process.env.OASIS_DEBUG === 'true';
 const aiDebug = (msg) => { if (AI_DEBUG) console.error(`[ai] ${msg}`); };
+const AI_NAV_CHOICES = 'AI-nav-choices.json';
+const AI_NAV_CHOICES_MAX = 200;
+const aiNavAsked = (raw) => require('../AI/matching').wordsOf(raw).join(' ');
+const aiNavChoices = () => {
+  try {
+    const found = JSON.parse(fs.readFileSync(stateFilePath(AI_NAV_CHOICES), 'utf8'));
+    return Array.isArray(found) ? found.filter(choice => choice && typeof choice.asked === 'string' && typeof choice.path === 'string') : [];
+  } catch (_) { return []; }
+};
+const aiNavRoute = (ctx, path) => require('../AI/routes_index').ROUTES.find(route => route.path === path && (!route.mod || checkMod(ctx, route.mod)));
+const aiNavChoose = (ctx, raw, path) => {
+  const asked = aiNavAsked(raw);
+  if (!asked || !aiNavRoute(ctx, path)) return false;
+  const kept = aiNavChoices().filter(choice => choice.asked !== asked).concat({ asked, path }).slice(-AI_NAV_CHOICES_MAX);
+  try { fs.writeFileSync(stateFilePath(AI_NAV_CHOICES), JSON.stringify(kept)); } catch (_) {}
+  return true;
+};
+const aiNavResolve = async (ctx, raw) => {
+  const embedder = require('../AI/embedder');
+  const asked = aiNavAsked(raw);
+  const chosen = asked ? aiNavChoices().find(choice => choice.asked === asked) : null;
+  if (chosen && aiNavRoute(ctx, chosen.path)) return { jump: chosen.path, options: [] };
+  try {
+    return await require('../AI/routes_index').resolve(raw, {
+      places: require('../views/main_views').osPlaces(),
+      isModuleEnabled: (modName) => checkMod(ctx, modName),
+      embed: checkMod(ctx, 'aiNavMod') && embedder.isInstalled() ? embedder.embed : null
+    });
+  } catch (_) {
+    return { jump: null, options: [] };
+  }
+};
+
+const AI_RULED = {
+  banking: () => require('../views/banking_views').bankingRules(),
+  parliament: () => require('../views/parliament_view').parliamentRules(),
+  courts: () => require('../views/courts_view').courtsRules(),
+  industry: () => require('../views/industry_view').industryRules(),
+  larp: () => require('../views/larp_view').larpRules(),
+  dev: () => require('../views/dev_view').devRules({ n: devPatches.minVerifications(), main: devModel.MAIN })
+};
+const aiLore = () => {
+  const { MODULES } = require('../AI/routes_index');
+  const lore = [];
+  const whole = String(require('../views/main_views').i18n.aiFactOasis || '').trim();
+  if (whole) lore.push({ key: 'oasis', name: 'Oasis', text: whole, whole: true });
+  for (const place of require('../views/main_views').osPlaces()) {
+    if (!MODULES.has(place.key) || !checkMod(null, MODULES.get(place.key))) continue;
+    if (place.about) lore.push({ key: place.key, name: place.name, text: place.about, href: place.href });
+    let ruled = null;
+    try { ruled = AI_RULED[place.key] ? AI_RULED[place.key]() : null; } catch (_) {}
+    if (!ruled) continue;
+    for (const section of ruled.sections) for (const text of section.texts) lore.push({ key: place.key, name: place.name, title: section.title, text, href: ruled.href });
+  }
+  return lore;
+};
+
+const AI_PEOPLE_MAX = 3;
+const aiPeopleIn = async (input) => {
+  const { wordsOf, holds } = require('../AI/matching');
+  const words = wordsOf(input);
+  const found = [];
+  for (const id of await friend.followingIds()) {
+    const name = String(await about.name(id).catch(() => '') || '');
+    if (holds(wordsOf(name), words)) found.push({ id, name });
+    if (found.length >= AI_PEOPLE_MAX) break;
+  }
+  return found;
+};
+const aiPlaceName = () => {
+  const names = new Map(require('../views/main_views').osPlaces().map(place => [place.key, place.name]));
+  for (const [key, mod] of require('../AI/routes_index').MODULES) if (mod && names.has(key) && !names.has(mod.slice(0, -3))) names.set(mod.slice(0, -3), names.get(key));
+  return (key) => names.get(key) || key;
+};
+const aiPlaces = (lines, where) => {
+  const { osPlaceOf } = require('../views/main_views');
+  const found = new Map();
+  const pointed = where ? osPlaceOf(where) || where : null;
+  if (pointed) found.set(pointed, new Set([where]));
+  for (const line of lines) {
+    const href = line && typeof line.href === 'string' ? line.href : '';
+    if (!href.startsWith('/') || href.startsWith('//')) continue;
+    const place = osPlaceOf(href) || href;
+    if (place === pointed) continue;
+    if (!found.has(place)) found.set(place, new Set());
+    found.get(place).add(href);
+  }
+  return [...found].map(([place, hrefs]) => hrefs.size === 1 ? [...hrefs][0] : place).join(' ');
+};
+
 const answerAiEntry = async (entry, input, lang, previous) => {
   const i18nAll = require('../client/assets/translations/i18n');
   const translations = i18nAll[lang] || i18nAll['en'];
@@ -102,40 +205,67 @@ const answerAiEntry = async (entry, input, lang, previous) => {
   try {
     const me = getViewerId();
     step('detecting intent');
-    const intent = await aiIntents.detect(input, embedOpts).catch(() => null);
-    step(`intent: ${intent || 'none'}`);
+    const found = await aiIntents.detect(input, { ...embedOpts, places: require('../views/main_views').osPlaces() }).catch(() => null);
+    const writes = await aiAsksToWrite(input, embedOpts).catch(() => false);
+    const intent = writes ? null : found;
+    step(`intent: ${intent || 'none'}${writes ? ' (asks to write)' : ''}`);
     const hvAi = await hiddenView();
-    const facts = intent ? await aiIntents.run(intent, {
+    const people = writes ? [] : await aiPeopleIn(input).catch(() => []);
+    const deps = {
       models: hiddenModels({
         banking: bankingModel, agenda: agendaModel, events: eventsModel, tasks: tasksModel, transfers: transfersModel, inhabitants: inhabitantsModel, friend, parliament: parliamentModel, larp: larpModel, emergencies: emergenciesModel, jobs: jobsModel, market: marketModel, tribes: tribesModel,
         shops: shopsModel, school: schoolModel, projects: projectsModel, housing: housingModel, industry: industryModel, campaigns: campaignsModel, logistics: logisticsModel, calendars: calendarsModel, votes: votesModel, polls: pollsModel, wiki: wikiModel, chats: chatsModel, mailing: mailingModel, podcasts: podcastsModel,
-        audios: audiosModel, videos: videosModel, images: imagesModel, documents: documentsModel, torrents: torrentsModel, files: filesModel, blog: blogModel, reports: reportsModel, games: gamesModel, tags: tagsModel, favorites: favoritesModel
+        audios: audiosModel, videos: videosModel, images: imagesModel, documents: documentsModel, torrents: torrentsModel, files: filesModel, blog: blogModel, reports: reportsModel, games: gamesModel, tags: tagsModel, favorites: favoritesModel,
+        dev: devPatches, forum: forumModel, pads: padsModel, maps: mapsModel, rooms: roomsModel, bookmarks: bookmarksModel
       }, hvAi),
-      config: getConfig(), sharedState, me, hrefFor: aiHrefFor, nameOf: async (id) => { try { return await about.name(id); } catch (_) { return String(id || '').slice(0, 9); } }, version: OASIS_VERSION
-    }) : null;
-    if (Array.isArray(facts) && facts.length) {
+      config: getConfig(), sharedState, me, lang, people, model: aiClient.installed(), hrefFor: aiHrefFor, placeName: aiPlaceName(), nameOf: async (id) => { try { return await about.name(id); } catch (_) { return String(id || '').slice(0, 9); } }, version: OASIS_VERSION
+    };
+    const facts = intent || people.length ? await aiIntents.run(intent || 'people', deps) : null;
+    const where = writes ? null : (await aiNavResolve(null, input)).jump || null;
+    step(`place: ${where || 'none'}`);
+    const { osPlaceOf } = require('../views/main_views');
+    const pointed = where ? osPlaceOf(where) || where : null;
+    const there = (line) => !!pointed && typeof line.href === 'string' && (osPlaceOf(line.href) || line.href) === pointed;
+    const all = Array.isArray(facts) ? facts : [];
+    const oasisSays = async () => {
+      step('looking in what Oasis says about itself');
+      const known = await require('../AI/knowledge').find(input, { lore: aiLore(), lang, embed: embedOpts.embed }).catch(() => []);
+      step(`oasis texts: ${known.length}`);
+      const several = new Set(known.map(found => found.key)).size > 1;
+      return known.map(found => ({ text: several ? `${found.name}: ${found.text}` : found.text, href: found.href || null, key: found.key, about: found.about === true, leads: found.leads === true }));
+    };
+    const told = writes ? [] : await oasisSays();
+    const own = all.some(there) ? all.filter(there) : told.some(there) ? [] : all;
+    const grounded = (...groups) => [...groups.map(lines => lines.map(found => found.text).join('\n')), aiPlaces(groups.flat(), where)].filter(Boolean).join('\n\n');
+    if (own.length) {
+      const place = aiIntents.placeOf(intent);
+      const said = told.filter(found => found.leads || !found.about || found.key === place);
+      const groups = said.some(found => found.leads) ? [said, own] : [own, said];
       result.intent = intent;
-      result.facts = facts;
+      result.facts = groups.flat();
       result.source = 'data';
-      const factLines = facts.map(f => f.text);
-      try {
-        result.answer = await aiClient.ask({
-          system: aiSystemPrompt(lang) + ` The following facts come from the live data of this node and are true right now. Answer the question using only these facts, in plain sentences, without adding anything that is not in them. Write your whole answer in the language the question is written in (fall back to ${AI_LANG_NAMES[lang] || 'English'} if unclear), even though the facts are written in English.`,
-          context: factLines, history: [], input, lang, maxTokens: 300
-        });
-      } catch (_) {
-        result.answer = factLines.join('\n');
-      }
-      if (!result.answer.trim()) result.answer = factLines.join('\n');
+      result.answer = grounded(...groups);
     } else {
       step('looking for an approved answer');
       const trained = await getBestTrainedAnswer(input, { ...embedOpts, excludeAuthors: hvAi.authors }).catch(() => null);
       step(trained ? 'approved answer found' : 'no approved answer');
+      const said = told.length || !pointed ? told : require('../views/main_views').osPlaces().filter(place => place.about && place.href === pointed).map(place => ({ text: place.about, href: where }));
       if (trained && trained.answer) {
         result.answer = trained.answer;
         result.snippets = trained.ctx || [];
         result.source = 'network';
         result.trainStatus = 'approved';
+        result.exchange = trained.key || null;
+        result.approvers = trained.approvers || 0;
+        result.objectors = trained.objectors || 0;
+      } else if (said.length) {
+        result.facts = said;
+        result.source = 'oasis';
+        result.answer = grounded(said);
+      } else if (!aiClient.installed()) {
+        result.source = 'unanswered';
+        result.trainStatus = 'none';
+        result.answer = translations.aiNoModelAnswer;
       } else {
         const context = await rankContext(input, { ...embedOpts, k: 5, excludeAuthors: hvAi.authors }).catch(() => []);
         result.snippets = context;
@@ -221,10 +351,23 @@ const ERROR_PATTERNS = [
   [/^invalid\b|\binvalid\b/i, 'errorInvalid'],
   [/not the author|only the (author|owner)/i, 'errorNotAuthor']
 ];
+const errorKindOf = (message) => {
+  const found = ERROR_PATTERNS.find(([re]) => re.test(String(message || '')));
+  return found ? found[1] : String(message || '') === require('../views/main_views').i18n.publishTooLong ? 'errorTooLong' : null;
+};
+const ERROR_DATA_MARK = '\u001f';
+const errorWith = (key, data, status = 400) => Object.assign(new Error(`${key}${ERROR_DATA_MARK}${JSON.stringify(data)}`), { status });
 const localizeError = (message) => {
   const t = require('../views/main_views').i18n;
   const m = String(message == null ? '' : message).trim();
   if (!m) return t.actionFailed;
+  const cut = m.indexOf(ERROR_DATA_MARK);
+  if (cut > 0 && typeof t[m.slice(0, cut)] === 'string') {
+    try {
+      const data = JSON.parse(m.slice(cut + ERROR_DATA_MARK.length));
+      return t[m.slice(0, cut)].replace(/\{(\w+)\}/g, (_, key) => (data[key] === undefined ? '' : String(data[key])));
+    } catch (_) {}
+  }
   if (typeof t[m] === 'string') return t[m];
   if (Object.values(t).some(v => v === m)) return m;
   const hit = ERROR_PATTERNS.find(([re]) => re.test(m));
@@ -266,7 +409,45 @@ const takeKeep = (token, pathname) => {
   if (Date.now() - e.at > KEEP_TTL_MS || e.path !== pathname) return null;
   return e.fields;
 };
+const stashPick = (pathname, pick) => {
+  const token = require('crypto').randomBytes(12).toString('hex');
+  KEEP_STASH.set(token, { at: Date.now(), path: pathname, fields: {}, pick });
+  return token;
+};
+const takePick = (token, pathname) => {
+  const e = KEEP_STASH.get(String(token || ''));
+  if (!e || !e.pick) return null;
+  KEEP_STASH.delete(String(token));
+  return Date.now() - e.at > KEEP_TTL_MS || e.path !== pathname ? null : e.pick;
+};
+const threadIdsOf = (body) => Object.values(body || {}).filter(value => typeof value === 'string' && ssbRef.isMsg(value));
+const mentionPickOf = (ctx, rawMessage, back) => {
+  const raw = String(rawMessage || '');
+  const cut = raw.indexOf(ERROR_DATA_MARK);
+  const body = ctx.method === 'POST' ? ctx.request.body : null;
+  if (cut < 0 || raw.slice(0, cut) !== 'mentionSharedName' || !body || typeof body !== 'object') return null;
+  let data = null;
+  try { data = JSON.parse(raw.slice(cut + ERROR_DATA_MARK.length)); } catch (_) { return null; }
+  const name = String((data && data.name) || '');
+  const labels = String((data && data.options) || '').split(',').map(label => label.trim().replace(/^@/, '')).filter(Boolean);
+  if (!name || !labels.length) return null;
+  const bare = new RegExp(`(^|[^${WORD_CHARS}\\[\\]/@])@${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![${WORD_CHARS}:])`, 'i');
+  const field = require('../models/mentions_model').TEXT_FIELDS.find(key => typeof body[key] === 'string' && bare.test(body[key]));
+  if (!field) return null;
+  const fields = keepableFields(body, null);
+  const pathname = back.pathname;
+  const query = new URLSearchParams(back.search);
+  for (const key of ['keep', 'pick', 'error', 'errsig']) query.delete(key);
+  const spot = { field, action: ctx.path, thread: threadIdsOf(body), query: query.toString() };
+  const options = labels.map(label => ({
+    label: `@${label}`,
+    keep: stashKeep(pathname, { ...fields, [field]: body[field].replace(bare, (all, before) => `${before}@${label}`) }),
+    pick: stashPick(pathname, { ...spot, options: [] })
+  }));
+  return { keep: stashKeep(pathname, fields), token: stashPick(pathname, { ...spot, name, n: labels.length, options }) };
+};
 const sendErrorPage = (ctx, rawMessage, { title, status, keep, to, exact } = {}) => {
+  ctx.state.errorKind = errorKindOf(rawMessage);
   if (isClearnetPath(ctx.request)) {
     ctx.status = status && status !== 400 ? status : 404;
     ctx.type = 'html';
@@ -289,6 +470,13 @@ const sendErrorPage = (ctx, rawMessage, { title, status, keep, to, exact } = {})
   } catch (_) {}
   const backIsPage = !!backUrl && (() => { try { return !!router.match(backUrl.pathname, 'GET').route; } catch (_) { return false; } })();
   if (backUrl && backIsPage && (ctx.method !== 'GET' || to) && (!status || status === 400 || status === 403 || status === 404) && !backUrl.pathname.startsWith('/c/')) {
+    const pick = exact ? null : mentionPickOf(ctx, rawMessage, backUrl);
+    if (pick) {
+      backUrl.searchParams.set('keep', pick.keep);
+      backUrl.searchParams.set('pick', pick.token);
+      ctx.redirect(`${backUrl.pathname}${backUrl.search}#mention-pick`);
+      return;
+    }
     backUrl.searchParams.set('error', String(message || ''));
     backUrl.searchParams.set('errsig', errorSignature(String(message || '')));
     for (const [k, v] of Object.entries(keep || {})) {
@@ -1999,13 +2187,20 @@ const normalizeBodyTags = (body) => {
 };
 const koaBody = (opts) => {
   const parse = koaBodyLib(opts);
-  return (ctx, next) => parse(ctx, () => { normalizeBodyNewlines(ctx.request.body); normalizeBodyTags(ctx.request.body); return next(); });
+  return (ctx, next) => parse(ctx, async () => {
+    normalizeBodyNewlines(ctx.request.body);
+    normalizeBodyTags(ctx.request.body);
+    const shared = await sharedMentionIn(ctx);
+    if (shared) { sendErrorPage(ctx, sharedMentionError(shared).message, { status: 400 }); return; }
+    const asked = aiMentionIn(ctx);
+    return asked ? aiMentionAnswer(ctx, next, asked) : next();
+  });
 };
 const longTextBody = koaBody({ formLimit: '2mb', textLimit: '2mb' });
 const { ul, li, a, form, button, div, section, h2, p } = require("../server/node_modules/hyperaxe");
 const open = require("../server/node_modules/open");
 const relaunchOasis = () => {
-  const done = () => process.exit(profiles.RELAUNCH_CODE);
+  const done = () => profiles.relaunch();
   setTimeout(done, 5000).unref();
   cooler.open().then((srv) => srv.close(done)).catch(done);
 };
@@ -2121,7 +2316,95 @@ async function fetchProfileItems(feedId, prefs) {
 
 const { BARE_MENTION_RE, HASHTAG_RE } = require('./renderStyledText');
 const { WORD_CHARS } = require('./word_chars');
+const AI_AGENT = require('../AI/identity');
+const AI_ASIDES = 'AI-asides.json';
+const AI_ASIDES_MAX = 50;
+const AI_ASIDES_PER_PAGE = 3;
+const AI_PENDING_MAX = 20;
+const AI_WHERE = 'ai42';
+const AI_TOKEN = 'ai42token';
+const aiPending = new Map();
+const aiAsidesRead = () => {
+  try {
+    const found = JSON.parse(fs.readFileSync(stateFilePath(AI_ASIDES), 'utf8'));
+    return Array.isArray(found) ? found.filter(aside => aside && typeof aside.id === 'string' && typeof aside.page === 'string') : [];
+  } catch (_) { return []; }
+};
+const aiAsidesKeep = (list) => {
+  const kept = list.slice(-AI_ASIDES_MAX);
+  try { fs.writeFileSync(stateFilePath(AI_ASIDES), JSON.stringify(kept)); } catch (_) {}
+  sharedState.setAiAsides(kept);
+};
+sharedState.setAiAsides(aiAsidesRead());
+const aiMentionIn = (ctx) => {
+  const body = ctx.request.body;
+  const { name } = AI_AGENT;
+  if (ctx.method !== 'POST' || !body || typeof body !== 'object' || !aiModOn() || !isLoopbackRequest(ctx) || ctx.path.startsWith('/ai')) return null;
+  const { withoutCode } = require('./renderStyledText');
+  const safe = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const mention = new RegExp(`(^|[^${WORD_CHARS}\\[\\]/@])@${safe}(?![${WORD_CHARS}/+=@-])`, 'i');
+  const answered = new RegExp(`(^|\\n)@${safe}:`, 'i');
+  for (const field of require('../models/mentions_model').TEXT_FIELDS) {
+    const text = typeof body[field] === 'string' ? body[field] : '';
+    if (!text.includes('@') || answered.test(text)) continue;
+    const found = mention.exec(withoutCode(text));
+    if (!found) continue;
+    const at = found.index + found[1].length;
+    const question = `${text.slice(0, at)} ${text.slice(at + 1 + name.length)}`.replace(/\s+/g, ' ').trim();
+    if (question) return { field, question };
+  }
+  return null;
+};
+const aiMentionAnswer = async (ctx, next, asked) => {
+  const body = ctx.request.body;
+  const token = String(body[AI_TOKEN] || '');
+  const where = String(body[AI_WHERE] || '');
+  delete body[AI_TOKEN];
+  delete body[AI_WHERE];
+  let said = aiPending.get(token);
+  aiPending.delete(token);
+  if (!said || said.question !== asked.question) {
+    const entry = await answerAiEntry({ question: asked.question, timestamp: Date.now() }, asked.question, getConfig().language || 'en', []);
+    said = { question: asked.question, answer: String(entry.answer || ''), source: entry.source };
+  }
+  const open = !['data', 'error', 'unanswered'].includes(said.source);
+  const [page, query = ''] = String(refererPath(ctx.request.header.referer, ctx.host) || '/').split('#')[0].split('?');
+  const params = new URLSearchParams(query);
+  for (const key of ['keep', 'pick', 'error', 'errsig']) params.delete(key);
+  const aside = (more, keep) => {
+    const before = aiAsidesRead();
+    const here = before.filter(found => found.page === page).slice(-(AI_ASIDES_PER_PAGE - 1));
+    const id = require('crypto').randomBytes(8).toString('hex');
+    aiAsidesKeep(before.filter(found => found.page !== page || here.includes(found)).concat({ id, page, from: ctx.path, thread: threadIdsOf(body), question: said.question, answer: said.answer, at: Date.now(), ...more }));
+    const to = new URLSearchParams(params);
+    if (keep) to.set('keep', keep);
+    return `${page}${to.toString() ? `?${to}` : ''}#ai-aside-${id}`;
+  };
+  if (open && where === 'public') {
+    const own = body[asked.field];
+    body[asked.field] = `${own}\n\n@${AI_AGENT.name}: ${said.answer}`;
+    let thrown = null;
+    await next().catch(e => { thrown = e; });
+    if (!thrown && ctx.status < 400 && !/[?&]error=/.test(String(ctx.response.get('Location') || ''))) return;
+    const kind = thrown ? errorKindOf(thrown.message) : ctx.state.errorKind || errorKindOf(ctx.state.inlineError);
+    body[asked.field] = own;
+    ctx.redirect(aside({ unsent: kind === 'errorTooLong' ? 'long' : 'failed' }, stashKeep(page, keepableFields(body, null))));
+    return;
+  }
+  const files = Object.values(ctx.request.files || {}).flat().some(file => file && Number(file.size) > 0);
+  if (!open || where === 'private' || files) {
+    const to = aside();
+    if (open && files && where !== 'private') return next();
+    ctx.redirect(to);
+    return;
+  }
+  const kept = require('crypto').randomBytes(8).toString('hex');
+  aiPending.set(kept, said);
+  for (const old of [...aiPending.keys()].slice(0, Math.max(0, aiPending.size - AI_PENDING_MAX))) aiPending.delete(old);
+  ctx.body = require('../views/main_views').aiMentionView({ action: ctx.url, fields: body, token: kept, name: AI_AGENT.name });
+};
 const feedsForName = (name) => {
+  if (String(name).toLowerCase() === AI_AGENT.name.toLowerCase()) return [];
   const wanted = String(name).toLowerCase();
   const fromTable = (about.named(name) || []).filter(m => m && String(m.name || '').toLowerCase() === wanted).map(m => String(m.feed || '')).filter(Boolean);
   return [...new Set([...fromTable, ...nameCache.named(name)])];
@@ -2129,16 +2412,17 @@ const feedsForName = (name) => {
 require('./renderStyledText').setMentionResolver(feedsForName);
 const linkMentions = (text, near = null) => {
   const src = String(text || '');
-  const { resolveBareMention } = require('./renderStyledText');
+  const { resolveBareMention, withoutCode } = require('./renderStyledText');
   let out = '';
   let last = 0;
-  for (const m of src.matchAll(BARE_MENTION_RE)) {
+  for (const m of withoutCode(src).matchAll(BARE_MENTION_RE)) {
     const at = m.index + m[1].length;
     if (at < last) continue;
     const hit = resolveBareMention(src, at + 1, m[2], feedsForName, near);
+    if (hit && hit.feeds) throw sharedMentionError(hit);
     if (!hit || !hit.feedId) continue;
     out += `${src.slice(last, at)}[@${hit.name}](${hit.feedId})`;
-    last = at + 1 + hit.name.length;
+    last = at + 1 + hit.length;
   }
   return out + src.slice(last);
 };
@@ -2148,6 +2432,28 @@ const threadPeople = async (rootId) => {
   if (at && at.author) people.add(at.author);
   for (const m of await commentsModel.listFor(rootId).catch(() => [])) if (m && m.value && m.value.author) people.add(m.value.author);
   return [people];
+};
+const sharedMentionError = (hit) => errorWith('mentionSharedName', { name: hit.name, n: hit.feeds.length, options: hit.feeds.map(feed => `@${nameCache.tagged(feed, hit.name)}`).join(', ') });
+const mentionsByContext = (ctx, next) => { ctx.state.mentionsByContext = true; return next(); };
+const sharedMentionIn = async (ctx) => {
+  const body = ctx.request.body;
+  if (ctx.method !== 'POST' || ctx.state.mentionsByContext || !body || typeof body !== 'object') return null;
+  const { resolveBareMention, withoutCode } = require('./renderStyledText');
+  let near = null;
+  for (const field of require('../models/mentions_model').TEXT_FIELDS) {
+    const text = typeof body[field] === 'string' && body[field].includes('@') ? withoutCode(body[field]) : '';
+    for (const found of text.matchAll(BARE_MENTION_RE)) {
+      const start = found.index + found[1].length + 1;
+      if (!(resolveBareMention(text, start, found[2], feedsForName, null) || {}).feeds) continue;
+      if (!near) {
+        const roots = Object.values(ctx.params || {}).map(value => { try { return decodeURIComponent(String(value)); } catch (_) { return String(value); } }).filter(id => ssbRef.isMsg(id));
+        near = (await Promise.all(roots.map(id => threadPeople(id)))).flat();
+      }
+      const hit = resolveBareMention(text, start, found[2], feedsForName, near);
+      if (hit && hit.feeds) return hit;
+    }
+  }
+  return null;
 };
 const forumPeople = async (forumId, parentId) => {
   const tiers = [];
@@ -2191,7 +2497,11 @@ const pmPolicy = require('./pm_policy');
 const backupModel = require('../models/backup_model')({ cooler });
 const blobCacheModel = require('../models/blobcache_model')({ cooler });
 const devModel = require('../models/dev_model');
-const devPatches = devModel.patches({ cooler });
+const devPatches = devModel.patches({ cooler, hidden: async () => (await hiddenView()).authors, trusted: async () => new Set([...(await friend.followingIds()), getViewerId()]) });
+const devFail = (ctx) => {
+  if (ctx.path === '/dev/files' && !ctx.querystring) { sendErrorPage(ctx, 'actionFailed', { status: 500 }); return; }
+  ctx.redirect('/dev/files');
+};
 const devPatchTarget = async (kind, id) => {
   const def = devModel.PATCH_REF_KINDS.includes(kind) ? OPEN_TARGETS[kind] : null;
   if (!def || !isMsgKey(id)) return null;
@@ -2199,6 +2509,17 @@ const devPatchTarget = async (kind, id) => {
     const item = await def.get(id);
     return { kind, id: item.rootId || item.id, title: item.title || '', author: item.author, href: def.href(item.id) };
   } catch (_) { return null; }
+};
+const devBranchUrl = (branch) => `/dev/tree/${encodeURIComponent(branch.base)}/${encodeURIComponent(branch.author)}${branch.name ? `?branch=${encodeURIComponent(branch.name)}` : ''}`;
+const devCode = async (ctx) => {
+  const author = String(ctx.query.author || ''), base = String(ctx.query.base || '');
+  const target = await devPatchTarget(String(ctx.query.kind || ''), String(ctx.query.ref || ''));
+  if (!author || !base) return { where: target ? { target } : null, over: devModel.mainOver(), edit: devModel.canChange() ? { viewer: getViewerId(), branches: await devPatches.myBranches() } : null };
+  const branch = await devPatches.branch(author, base, String(ctx.query.branch || ''));
+  await warmAuthorNames([branch]);
+  const mine = author === getViewerId();
+  const where = { ...branch, mine, code: await devPatches.codeOf(branch), ...(target ? { target } : {}) };
+  return { where, over: where.code.mountable ? devPatches.mounted(where.code) : undefined, off: !where.code.mountable, edit: mine && devModel.canChange() ? { viewer: author, branches: [] } : null };
 };
 const devPatchesFor = async (ctx, item) => {
   if (!isLoopbackRequest(ctx) || !checkMod(ctx, 'devMod')) return null;
@@ -4752,7 +5073,7 @@ async function renderBlobMarkdown(text, mentions = {}, myFeedId, myUsername) {
     });
   });
   text = text.replace(/\[@([^\]]+)\]\(([^)]+)\)/g, (_, name, id) => {
-    return `<a class="user-link" href="/author/${encodeURIComponent(id)}">@${escHtml(name)}</a>`;
+    return `<a class="user-link" href="/author/${encodeURIComponent(id)}">@${escHtml(nameCache.tagged(id.startsWith('@') ? id : `@${id}`, name))}</a>`;
   });
   const words = text.split(' ');
   text = (await Promise.all(
@@ -4767,7 +5088,7 @@ async function renderBlobMarkdown(text, mentions = {}, myFeedId, myUsername) {
         } else {
           try { resolvedName = await about.name(feedWithAt); } catch { resolvedName = feedId.slice(0, 8); }
         }
-        return word.replace(match[0], `<a class="user-link" href="/author/${encodeURIComponent(feedWithAt)}">@${escHtml(resolvedName)}</a>`);
+        return word.replace(match[0], `<a class="user-link" href="/author/${encodeURIComponent(feedWithAt)}">@${escHtml(nameCache.tagged(feedWithAt, resolvedName))}</a>`);
       }
       return word;
     })
@@ -4831,6 +5152,7 @@ const preparePreview = async function (ctx) {
     /\[@([^\]]+)\]\s*\(\s*@?([^) \t\r\n]+\.ed25519)\s*\)/g,
     (_m, label, feed) => `[@${label}](@${stripAt(feed)})`
   )
+  text = linkMentions(text, ctx.params && ctx.params.message ? await threadPeople(ctx.params.message) : null)
   const mentions = {}
   const normalizeMatch = (m) => {
     const feed = ensureAt(m?.feed || m?.link || m?.id || "")
@@ -5272,7 +5594,7 @@ const { voteView } = require("../views/vote_view");
 const { bookmarkView, singleBookmarkView } = require("../views/bookmark_view");
 const { feedView, feedCreateView, singleFeedView } = require("../views/feed_view");
 const { backupView } = require("../views/backup_view");
-const { devTreeView, devFileView, devSearchView, devMapView, devCommunityView, devPatchView } = require("../views/dev_view");
+const { devTreeView, devFileView, devSearchView, devMapView, devCommunityView, devPatchView, devBranchTreeView, devBranchView, devRulesView, devRestartView, branchName: devBranchName } = require("../views/dev_view");
 const { welcomeView } = require("../views/welcome_view");
 const { opinionsView } = require("../views/opinions_view");
 const { peersView } = require("../views/peers_view");
@@ -8132,6 +8454,7 @@ router
     allActions = await applyListFilters(allActions, ctx, { relation: null });
     const favIndex = await contentFavorites.getFavoriteIndex().catch(() => new Map());
     await commentsModel.annotate(allActions).catch(() => null);
+    allActions = allActions.filter(a => !(a && a.comment && a.comment.rootType === devPatches.type));
     await attachCommentMeta(allActions);
     const actPage = parseInt(String((ctx.query && ctx.query.page) || ''), 10);
     const actPer = ctx.query && ctx.query.perPage ? listPerPage(ctx.querystring) : '';
@@ -8372,6 +8695,7 @@ router
       profilePodcasts,
       profileSchool
     };
+    if (stripDangerousTags(String(body.name || '')).trim().toLowerCase() === AI_AGENT.name.toLowerCase()) throw errorWith('profileNameReserved', {});
     await post.publishProfileEdit({
       name: stripDangerousTags(String(body.name || '')),
       description: stripDangerousTags(String(body.description || '')),
@@ -8651,7 +8975,7 @@ router
     let blobCacheUsage = null;
     try { blobCacheUsage = await blobCacheModel.usage(); } catch (_) { blobCacheUsage = null; }
     const blobCache = { maxMB: Number(cfg.blobCache && cfg.blobCache.maxMB) || 0, usage: blobCacheUsage, cleaned: ctx.query.cleaned === undefined ? null : Number(ctx.query.cleaned) || 0, freed: Number(ctx.query.freed) || 0 };
-    ctx.body = await settingsView({ filter: String(ctx.query.filter || 'oasis'), avatars: await avatarStats(), avatarLimit: profiles.MAX_ACCOUNTS, nextcloudAccount: nextcloudModel.getAccount(), theme, version: version.toString(), aiPrompt: cfg.ai?.prompt || "", aiExportCount, blobCache, fediverseAccount: fediverseModel.getAccount(), telegramAccount: fediverseModel.telegram.getAccount(), telegramLogin: fediverseModel.telegram.loginState(), peertubeAccount: fediverseModel.peertube.getAccount(), verification, rebuild });
+    ctx.body = await settingsView({ filter: String(ctx.query.filter || 'oasis'), avatars: await avatarStats(), avatarLimit: profiles.MAX_ACCOUNTS, nextcloudAccount: nextcloudModel.getAccount(), theme, version: version.toString(), aiPrompt: cfg.ai?.prompt || "", aiModel: aiClient.installed(), aiExportCount, blobCache, fediverseAccount: fediverseModel.getAccount(), telegramAccount: fediverseModel.telegram.getAccount(), telegramLogin: fediverseModel.telegram.loginState(), peertubeAccount: fediverseModel.peertube.getAccount(), verification, rebuild });
   })
   .get("/peers", async (ctx) => {
     const peersFilter = String(ctx.query.filter || 'status').toLowerCase();
@@ -9843,6 +10167,7 @@ router
     try {
       const { profile } = await onboardingModel.status();
       const name = stripDangerousTags(String(body.name || '')).trim() || profile.name;
+      if (String(name || '').toLowerCase() === AI_AGENT.name.toLowerCase()) throw errorWith('profileNameReserved', {});
       if (!name && !image) { onboardingModel.markStep('profile'); ctx.redirect('/welcome'); return; }
       const aiAgent = body.aiAgent === '1' || body.aiAgent === 'on';
       const prevPrefs = aiAgent ? ((await about.visibilityPrefs(getViewerId()).catch(() => null)) || {}) : null;
@@ -9975,54 +10300,123 @@ router
   .get('/dev', async (ctx) => {
     if (!isLoopbackRequest(ctx)) { ctx.status = 403; ctx.body = ''; return; }
     if (!checkMod(ctx, 'devMod')) { ctx.redirect('/modules'); return; }
-    ctx.redirect(ctx.query.path || ctx.query.group ? `/dev/files?${ctx.querystring}` : '/dev/community');
+    ctx.redirect(ctx.query.path || ctx.query.group ? `/dev/files?${ctx.querystring}` : '/dev/tree');
   })
   .get('/dev/files', async (ctx) => {
     if (!isLoopbackRequest(ctx)) { ctx.status = 403; ctx.body = ''; return; }
     if (!checkMod(ctx, 'devMod')) { ctx.redirect('/modules'); return; }
     try {
+      const { where, over, off, edit } = await devCode(ctx);
+      if (off) { ctx.redirect(devBranchUrl(where)); return; }
       const group = String(ctx.query.group || '');
-      const tree = group ? devModel.listGroup(group) : devModel.listTree(ctx.query.path || '');
-      ctx.body = await devTreeView(tree, devModel.projectStats());
-    } catch (_) { ctx.redirect('/dev/files'); }
+      const tree = group ? devModel.listGroup(group, over) : devModel.listTree(ctx.query.path || '', over);
+      ctx.body = await devTreeView(tree, devModel.projectStats(over), null, where, edit);
+    } catch (_) { devFail(ctx); }
   })
   .get('/dev/file', async (ctx) => {
     if (!isLoopbackRequest(ctx)) { ctx.status = 403; ctx.body = ''; return; }
     if (!checkMod(ctx, 'devMod')) { ctx.redirect('/modules'); return; }
     try {
-      ctx.body = await devFileView(devModel.readFile(ctx.query.path || '', { from: ctx.query.from }));
-    } catch (_) { ctx.redirect('/dev/files'); }
+      const { where, over, off, edit } = await devCode(ctx);
+      if (off) { ctx.redirect(devBranchUrl(where)); return; }
+      const file = devModel.readFile(ctx.query.path || '', { from: ctx.query.from }, over);
+      const draft = edit && ctx.query.edit === '1' ? { text: file.size <= devModel.EDIT_MAX_BYTES ? devModel.rawFile(file.path, over).content : null } : null;
+      ctx.body = await devFileView(file, where, edit, draft);
+    } catch (_) { devFail(ctx); }
   })
   .get('/dev/raw', async (ctx) => {
     if (!isLoopbackRequest(ctx)) { ctx.status = 403; ctx.body = ''; return; }
     if (!checkMod(ctx, 'devMod')) { ctx.redirect('/modules'); return; }
     try {
-      const file = devModel.rawFile(ctx.query.path || '');
+      const { where, over, off } = await devCode(ctx);
+      if (off) { ctx.redirect(devBranchUrl(where)); return; }
+      const file = devModel.rawFile(ctx.query.path || '', over);
       ctx.set('Content-Type', 'text/plain; charset=utf-8');
       ctx.body = file.content;
-    } catch (_) { ctx.redirect('/dev/files'); }
+    } catch (_) { devFail(ctx); }
+  })
+  .get('/dev/download', async (ctx) => {
+    if (!isLoopbackRequest(ctx)) { ctx.status = 403; ctx.body = ''; return; }
+    if (!checkMod(ctx, 'devMod')) { ctx.redirect('/modules'); return; }
+    try {
+      const { where, over, off } = await devCode(ctx);
+      if (off) { ctx.redirect(devBranchUrl(where)); return; }
+      const archive = require('../server/node_modules/archiver')('zip', { zlib: { level: 9 } });
+      for (const file of devModel.codeFiles(over)) {
+        if (file.abs) archive.file(file.abs, { name: file.path });
+        else archive.append(file.content, { name: file.path });
+      }
+      const out = new (require('stream').PassThrough)();
+      archive.on('error', () => out.destroy());
+      archive.pipe(out);
+      archive.finalize();
+      ctx.set('Content-Type', 'application/zip');
+      ctx.set('Content-Disposition', `attachment; filename="${devModel.codeName(where && where.base ? where : null)}.zip"`);
+      ctx.body = out;
+    } catch (_) { devFail(ctx); }
   })
   .get('/dev/search', async (ctx) => {
     if (!isLoopbackRequest(ctx)) { ctx.status = 403; ctx.body = ''; return; }
     if (!checkMod(ctx, 'devMod')) { ctx.redirect('/modules'); return; }
     const ext = String(ctx.query.ext || '');
     try {
-      ctx.body = await devSearchView(devModel.searchCode(ctx.query.q || '', { ext }), ext);
-    } catch (_) { ctx.redirect('/dev/files'); }
+      const { where, over, off } = await devCode(ctx);
+      if (off) { ctx.redirect(devBranchUrl(where)); return; }
+      ctx.body = await devSearchView(devModel.searchCode(ctx.query.q || '', { ext }, over), ext, where);
+    } catch (_) { devFail(ctx); }
   })
   .get('/dev/map', async (ctx) => {
     if (!isLoopbackRequest(ctx)) { ctx.status = 403; ctx.body = ''; return; }
     if (!checkMod(ctx, 'devMod')) { ctx.redirect('/modules'); return; }
     try {
-      ctx.body = await devMapView(devModel.moduleMap());
-    } catch (_) { ctx.redirect('/dev/files'); }
+      const { where, over, off } = await devCode(ctx);
+      if (off) { ctx.redirect(devBranchUrl(where)); return; }
+      ctx.body = await devMapView(devModel.moduleMap(over), where);
+    } catch (_) { devFail(ctx); }
+  })
+  .get('/dev/tree', async (ctx) => {
+    if (!isLoopbackRequest(ctx)) { ctx.status = 403; ctx.body = ''; return; }
+    if (!checkMod(ctx, 'devMod')) { ctx.redirect('/modules'); return; }
+    try {
+      const tree = await devPatches.tree();
+      const versions = [];
+      for (const node of tree.versions) versions.push({ ...node, branches: await dropHidden(node.branches, branch => branch.author) });
+      await warmAuthorNames(...versions.map(node => node.branches));
+      ctx.body = await devBranchTreeView({ ...tree, versions });
+    } catch (_) { sendErrorPage(ctx, 'actionFailed', { status: 500 }); }
+  })
+  .get('/dev/tree/:base/:author', async (ctx) => {
+    if (!isLoopbackRequest(ctx)) { ctx.status = 403; ctx.body = ''; return; }
+    if (!checkMod(ctx, 'devMod')) { ctx.redirect('/modules'); return; }
+    try {
+      const branch = await devPatches.branch(ctx.params.author, ctx.params.base, String(ctx.query.branch || ''));
+      await warmAuthorNames([branch], branch.steps, branch.verifications.map(v => ({ author: v.verifier })));
+      ctx.body = await devBranchView({ ...branch, code: await devPatches.codeOf(branch), changes: await devPatches.changes(branch) }, getViewerId(), await commentsFor(branch.root));
+    } catch (_) { ctx.redirect('/dev/tree'); }
+  })
+  .get('/dev/tree/:base/:author/patch', async (ctx) => {
+    if (!isLoopbackRequest(ctx)) { ctx.status = 403; ctx.body = ''; return; }
+    if (!checkMod(ctx, 'devMod')) { ctx.redirect('/modules'); return; }
+    try {
+      const file = await devPatches.branchPatch(await devPatches.branch(ctx.params.author, ctx.params.base, String(ctx.query.branch || '')));
+      ctx.set('Content-Type', 'text/plain; charset=utf-8');
+      ctx.set('Content-Disposition', contentDisposition('attachment', file.name));
+      ctx.body = file.content;
+    } catch (_) { ctx.redirect('/dev/tree'); }
+  })
+  .get('/dev/rules', async (ctx) => {
+    if (!isLoopbackRequest(ctx)) { ctx.status = 403; ctx.body = ''; return; }
+    if (!checkMod(ctx, 'devMod')) { ctx.redirect('/modules'); return; }
+    ctx.body = await devRulesView({ n: devPatches.minVerifications(), main: devModel.MAIN });
   })
   .get('/dev/community', async (ctx) => {
     if (!isLoopbackRequest(ctx)) { ctx.status = 403; ctx.body = ''; return; }
     if (!checkMod(ctx, 'devMod')) { ctx.redirect('/modules'); return; }
-    const patches = await dropHidden(await devPatches.list());
+    let patches = [];
+    try { patches = await dropHidden(await devPatches.list()); } catch (_) { sendErrorPage(ctx, 'actionFailed', { status: 500 }); return; }
     await warmAuthorNames(patches);
-    ctx.body = await devCommunityView(patches, qf(ctx), { viewer: getViewerId(), target: await devPatchTarget(String(ctx.query.kind || ''), String(ctx.query.ref || '')) });
+    const before = patches.find(x => x.id === String(ctx.query.replaces || '') && x.author === getViewerId());
+    ctx.body = await devCommunityView(patches, qf(ctx), { viewer: getViewerId(), edit: devModel.canChange() ? { viewer: getViewerId(), branches: await devPatches.myBranches() } : null, target: before ? await devPatchTarget(before.refKind, before.ref) : await devPatchTarget(String(ctx.query.kind || ''), String(ctx.query.ref || '')), ...(before ? { replaces: before.id, draft: { title: before.title, description: before.description } } : {}) });
   })
   .get('/dev/community/patch/:id', async (ctx) => {
     if (!isLoopbackRequest(ctx)) { ctx.status = 403; ctx.body = ''; return; }
@@ -10030,7 +10424,17 @@ router
     try {
       const file = devPatches.fileOf(await devPatches.get(ctx.params.id));
       ctx.set('Content-Type', 'text/plain; charset=utf-8');
-      ctx.set('Content-Disposition', `attachment; filename="${file.name}"`);
+      ctx.set('Content-Disposition', contentDisposition('attachment', file.name));
+      ctx.body = file.content;
+    } catch (_) { ctx.redirect('/dev/community'); }
+  })
+  .get('/dev/community/file/:id', async (ctx) => {
+    if (!isLoopbackRequest(ctx)) { ctx.status = 403; ctx.body = ''; return; }
+    if (!checkMod(ctx, 'devMod')) { ctx.redirect('/modules'); return; }
+    try {
+      const file = devPatches.wholeOf(await devPatches.get(ctx.params.id));
+      ctx.set('Content-Type', 'text/plain; charset=utf-8');
+      ctx.set('Content-Disposition', contentDisposition('attachment', file.name));
       ctx.body = file.content;
     } catch (_) { ctx.redirect('/dev/community'); }
   })
@@ -10039,6 +10443,7 @@ router
     if (!checkMod(ctx, 'devMod')) { ctx.redirect('/modules'); return; }
     try {
       const patch = await devPatches.get(ctx.params.id);
+      if (patch.latest !== patch.id) { ctx.redirect(`/dev/community/${encodeURIComponent(patch.latest)}`); return; }
       await warmAuthorNames([patch]);
       ctx.body = await devPatchView({ ...patch, target: patch.ref ? await devPatchTarget(patch.refKind, patch.ref) : null }, getViewerId());
     } catch (_) { ctx.redirect('/dev/community'); }
@@ -12315,6 +12720,16 @@ router
     const helpful = !((ctx.request.body && ctx.request.body.helpful) === 'no');
     if (targetId) {
       try { await publishExchangeVote({ targetId, helpful }); } catch (_) {}
+      const asked = String((ctx.request.body && ctx.request.body.ts) || '');
+      const historyPath = stateFilePath('AI-history.json');
+      const history = readAiHistory(historyPath);
+      const entry = asked ? history.find(e => e && String(e.timestamp) === asked && e.exchange === targetId) : null;
+      if (entry) {
+        const backed = await supportFor(targetId).catch(() => null);
+        if (backed) { entry.approvers = backed.approvers; entry.objectors = backed.objectors; }
+        entry.voted = helpful ? 'yes' : 'no';
+        writeAiHistory(historyPath, history);
+      }
     }
     const back = String((ctx.request.body && ctx.request.body.returnTo) || '/activity').trim();
     ctx.redirect(isLocalPath(back) ? back : '/activity');
@@ -12357,25 +12772,20 @@ router
     if (!isLoopbackRequest(ctx)) { ctx.status = 403; ctx.body = ''; return; }
     const raw = String(ctx.query?.q || ctx.query?.prompt || '').trim();
     if (!raw) { ctx.redirect('/'); return; }
-    const routesIndex = require('../AI/routes_index');
-    const { aiNavResultsView } = require('../views/main_views');
-    const isModuleEnabled = (modName) => checkMod(ctx, modName);
-    let results = [];
-    if (checkMod(ctx, 'aiNavMod')) {
-      try {
-        const embedder = require('../AI/embedder');
-        if (embedder.isInstalled()) {
-          const vec = await embedder.embed(raw);
-          if (vec) {
-            results = await routesIndex.resolveTopK(vec, { isModuleEnabled, embed: embedder.embed }, 8);
-          }
-        }
-      } catch (_) {}
-    }
-    if (!Array.isArray(results) || results.length === 0) {
-      results = routesIndex.resolveKeywordTopK({ isModuleEnabled }, raw, 8);
-    }
-    ctx.body = await aiNavResultsView({ query: raw, results: results || [] });
+    const found = await aiNavResolve(ctx, raw);
+    ctx.body = await require('../views/main_views').aiNavResultsView({ query: raw, results: found.options });
+  })
+  .post('/ai/aside/close', koaBody(), async (ctx) => {
+    if (!isLoopbackRequest(ctx)) { ctx.status = 403; ctx.body = ''; return; }
+    const id = String(ctx.request.body?.id || '');
+    aiAsidesKeep(aiAsidesRead().filter(aside => aside.id !== id));
+    const back = refererPath(ctx.request.header.referer, ctx.host);
+    ctx.redirect(back || '/');
+  })
+  .post('/ai/ask/choose', koaBody(), async (ctx) => {
+    if (!isLoopbackRequest(ctx)) { ctx.status = 403; ctx.body = ''; return; }
+    const path = String(ctx.request.body?.path || '');
+    ctx.redirect(aiNavChoose(ctx, String(ctx.request.body?.q || ''), path) ? path : '/');
   })
   .post('/ai/ask', koaBody(), async (ctx) => {
     if (!isLoopbackRequest(ctx)) { ctx.status = 403; ctx.body = ''; return; }
@@ -12402,21 +12812,9 @@ router
         if (u.host === ctx.host) { ctx.redirect(u.pathname + u.search + u.hash); return; }
       } catch (_) {}
     }
-    try {
-      const embedder = require('../AI/embedder');
-      const routesIndex = require('../AI/routes_index');
-      const isModuleEnabled = (modName) => checkMod(ctx, modName);
-      if (embedder.isInstalled()) {
-        const vec = await embedder.embed(raw);
-        if (vec) {
-          const best = await routesIndex.resolveBest(vec, { isModuleEnabled, embed: embedder.embed });
-          if (best && best.path) { ctx.redirect(best.path); return; }
-        }
-      }
-      const { aiNavResultsView } = require('../views/main_views');
-      const results = routesIndex.resolveKeywordTopK({ isModuleEnabled }, raw, 8);
-      if (Array.isArray(results) && results.length) { ctx.body = await aiNavResultsView({ query: raw, results }); return; }
-    } catch (_) {}
+    const found = await aiNavResolve(ctx, raw);
+    if (found.jump) { ctx.redirect(found.jump); return; }
+    if (found.options.length) { ctx.body = await require('../views/main_views').aiNavResultsView({ query: raw, results: found.options }); return; }
     ctx.redirect('/search?query=' + encodeURIComponent(raw));
   })
   .get('/pixelia/pdf', async ctx => sendContentPdf(ctx, 'pixelia', null))
@@ -12918,7 +13316,7 @@ router
     catch (err) { await keepForum(err); return; }
     ctx.redirect('/forum');
   })
-  .post('/forum/:id/message', koaBody({ multipart: true }), async ctx => {
+  .post('/forum/:id/message', mentionsByContext, koaBody({ multipart: true }), async ctx => {
     const { message, parentId } = ctx.request.body;
     let cleanedMsg = linkMentions(stripDangerousTags(message), await forumPeople(ctx.params.id, parentId));
     const blobMarkdown = await handleBlobUpload(ctx, 'blob');
@@ -13708,7 +14106,7 @@ router
     const place = tribe && String(tribe.title || '').trim() ? `«${String(tribe.title).trim()}»` : t.invitePlaceTribes;
     confirmPage(ctx, { message: `${t.inviteSavedAnon.replace('{place}', () => place)} ${t.confirmJoinText}`, action: '/tribes/open-invite/join', hidden: [{ name: 'tribeId', value: tribeId }], backHref: `/tribe/${encodeURIComponent(tribeId)}` });
   })
-  .post('/tribe/:id/message', koaBody(), async ctx => {
+  .post('/tribe/:id/message', mentionsByContext, koaBody(), async ctx => {
     if (!checkMod(ctx, 'tribesMod')) { ctx.redirect('/modules'); return; }
     const tribe = await tribesModel.getTribeById(ctx.params.id);
     const uid = getViewerId();
@@ -13729,7 +14127,7 @@ router
     await tribesContentModel.toggleRefeed(ctx.params.msgId);
     ctx.redirect(`/tribe/${encodeURIComponent(ctx.params.id)}?section=feed`);
   })
-  .post('/tribe/:id/events/create', longTextBody, async ctx => {
+  .post('/tribe/:id/events/create', mentionsByContext, longTextBody, async ctx => {
     if (!checkMod(ctx, 'tribesMod')) { ctx.redirect('/modules'); return; }
     const tribe = await tribesModel.getTribeById(ctx.params.id);
     if (!tribe.members.includes(getViewerId())) { ctx.status = 403; ctx.redirect('/tribes'); return; }
@@ -13748,7 +14146,7 @@ router
     await tribesContentModel.toggleAttendee(ctx.params.eventId);
     ctx.redirect(safeReturnTo(ctx, `/tribe/${encodeURIComponent(ctx.params.id)}?section=events`, ['/tribe']));
   })
-  .post('/tribe/:id/tasks/create', longTextBody, async ctx => {
+  .post('/tribe/:id/tasks/create', mentionsByContext, longTextBody, async ctx => {
     if (!checkMod(ctx, 'tribesMod')) { ctx.redirect('/modules'); return; }
     const tribe = await tribesModel.getTribeById(ctx.params.id);
     if (!tribe.members.includes(getViewerId())) { ctx.status = 403; ctx.redirect('/tribes'); return; }
@@ -13796,7 +14194,7 @@ router
     } catch (err) { sendErrorPage(ctx, err.message || String(err), { status: 400 }); return; }
     ctx.redirect(`/tribe/${encodeURIComponent(ctx.params.id)}?section=polls`);
   })
-  .post('/tribe/:id/votations/create', longTextBody, async ctx => {
+  .post('/tribe/:id/votations/create', mentionsByContext, longTextBody, async ctx => {
     if (!checkMod(ctx, 'tribesMod')) { ctx.redirect('/modules'); return; }
     const tribe = await tribesModel.getTribeById(ctx.params.id);
     if (!tribe.members.includes(getViewerId())) { ctx.status = 403; ctx.redirect('/tribes'); return; }
@@ -13826,7 +14224,7 @@ router
     await tribeRefreshExposure(ctx.params.voteId);
     ctx.redirect(`/tribe/${encodeURIComponent(ctx.params.id)}?section=votations`);
   })
-  .post('/tribe/:id/forum/create', longTextBody, async ctx => {
+  .post('/tribe/:id/forum/create', mentionsByContext, longTextBody, async ctx => {
     if (!checkMod(ctx, 'tribesMod')) { ctx.redirect('/modules'); return; }
     const tribe = await tribesModel.getTribeById(ctx.params.id);
     if (!tribe.members.includes(getViewerId())) { ctx.status = 403; ctx.redirect('/tribes'); return; }
@@ -13851,7 +14249,7 @@ router
     } catch (err) { keepThread(err); return; }
     ctx.redirect(`/tribe/${encodeURIComponent(ctx.params.id)}?section=forum`);
   })
-  .post('/tribe/:id/forum/:forumId/reply', longTextBody, async ctx => {
+  .post('/tribe/:id/forum/:forumId/reply', mentionsByContext, longTextBody, async ctx => {
     if (!checkMod(ctx, 'tribesMod')) { ctx.redirect('/modules'); return; }
     const tribe = await tribesModel.getTribeById(ctx.params.id);
     if (!tribe.members.includes(getViewerId())) { ctx.status = 403; ctx.redirect('/tribes'); return; }
@@ -13959,25 +14357,137 @@ router
   })
   .post('/dev/community/create', koaBody({ multipart: true, formidable: { maxFileSize: 2 * devModel.PATCH_MAX_BYTES } }), async ctx => {
     const upload = ctx.request.files?.patch;
-    if (!isLoopbackRequest(ctx)) { discardUpload(upload); ctx.status = 403; ctx.body = ''; return; }
+    if (!isLoopbackRequest(ctx) || !devModel.canChange()) { discardUpload(upload); ctx.status = 403; ctx.body = ''; return; }
     if (!checkMod(ctx, 'devMod')) { discardUpload(upload); ctx.redirect('/modules'); return; }
     const b = ctx.request.body || {};
     const draft = { title: stripDangerousTags(b.title), description: stripDangerousTags(b.description) };
     const target = await devPatchTarget(String(b.kind || ''), String(b.ref || ''));
+    const replaces = String(b.replaces || '');
     try {
       const text = upload && upload.filepath ? fs.readFileSync(upload.filepath, 'utf8') : '';
-      const created = await devPatches.create({ ...draft, text, ref: target && target.id, refKind: target && target.kind });
+      const created = await devPatches.create({ ...draft, text, ref: target && target.id, refKind: target && target.kind, replaces, branch: String(b.branch || '') });
       try { await notifyPatchUploaded({ id: created.key, title: draft.title }, target); } catch (_) {}
       ctx.redirect(`/dev/community/${encodeURIComponent(created.key)}`);
     } catch (e) {
       const t = require('../views/main_views').i18n;
       ctx.state.inlineError = e && e.code ? String(t[e.code] || t.actionFailed).replace('{path}', e.detail || '') : publishErrorText(e);
-      ctx.body = await devCommunityView([], 'create', { viewer: getViewerId(), draft, target });
+      ctx.body = await devCommunityView([], 'create', { viewer: getViewerId(), edit: { viewer: getViewerId(), branches: await devPatches.myBranches() }, draft, target, replaces });
     } finally { discardUpload(upload); }
+  })
+  .post('/dev/edit', koaBody({ multipart: true, formidable: { maxFileSize: devModel.FILE_MAX_BYTES, maxFieldsSize: 2 * devModel.FILE_MAX_BYTES } }), async ctx => {
+    const upload = ctx.request.files?.file;
+    if (!isLoopbackRequest(ctx) || !devModel.canChange()) { discardUpload(upload); ctx.status = 403; ctx.body = ''; return; }
+    if (!checkMod(ctx, 'devMod')) { discardUpload(upload); ctx.redirect('/modules'); return; }
+    const b = ctx.request.body || {};
+    const rel = b.path ? String(b.path) : `${String(b.dir || '')}/${String(b.name || '').trim()}`;
+    const target = await devPatchTarget(String(b.kind || ''), String(b.ref || ''));
+    const aim = { ref: target && target.id, refKind: target && target.kind };
+    try {
+      if (b.action === 'delete') {
+        const dropped = await devPatches.dropFile({ path: rel, branch: String(b.branch || ''), ...aim });
+        ctx.redirect(devBranchUrl(dropped.branch));
+        return;
+      }
+      const uploaded = upload && upload.filepath && upload.size > 0;
+      if (!uploaded && (typeof b.code !== 'string' || (!b.path && !b.code))) throw errorWith('devEditMissing', {});
+      const text = uploaded ? fs.readFileSync(upload.filepath, 'utf8') : b.code;
+      const created = await devPatches.putFile({ path: rel, branch: String(b.branch || ''), text, typed: !uploaded, title: stripDangerousTags(b.title), description: stripDangerousTags(b.description), ...aim });
+      if (target) { try { await notifyPatchUploaded({ id: created.key, title: created.value.content.title }, target); } catch (_) {} }
+      ctx.redirect(`/dev/file?path=${encodeURIComponent(rel)}&${new URLSearchParams({ base: created.branch.base, author: created.branch.author, ...(created.branch.name ? { branch: created.branch.name } : {}) })}`);
+    } catch (e) {
+      if (e && e.code) throw errorWith(e.code, { path: e.detail || '' });
+      throw e;
+    } finally { discardUpload(upload); }
+  })
+  .post('/dev/edit/many', koaBody({ multipart: true, formidable: { multiples: true, maxFileSize: devModel.FILE_MAX_BYTES } }), async ctx => {
+    const uploads = [].concat(ctx.request.files?.files || []);
+    if (!isLoopbackRequest(ctx) || !devModel.canChange()) { uploads.forEach(discardUpload); ctx.status = 403; ctx.body = ''; return; }
+    if (!checkMod(ctx, 'devMod')) { uploads.forEach(discardUpload); ctx.redirect('/modules'); return; }
+    const b = ctx.request.body || {};
+    const target = await devPatchTarget(String(b.kind || ''), String(b.ref || ''));
+    let result;
+    try {
+      const files = uploads.filter(u => u && u.filepath).map(u => ({ name: path.basename(String(u.originalFilename || '')), text: fs.readFileSync(u.filepath, 'utf8') }));
+      result = await devPatches.putFiles({ branch: String(b.branch || ''), files, description: stripDangerousTags(b.description), ref: target && target.id, refKind: target && target.kind });
+      if (target) for (const made of result.done) { try { await notifyPatchUploaded(made, target); } catch (_) {} }
+    } catch (e) {
+      if (e && e.code) throw errorWith(e.code, { path: e.detail || '' });
+      throw e;
+    } finally { uploads.forEach(discardUpload); }
+    if (result.unplaced.length) throw errorWith('devFilesUnplaced', { done: result.done.length, names: result.unplaced.join(', ') });
+    if (!result.done.length) throw errorWith('devFileSame', {});
+    ctx.redirect(devBranchUrl(result.branch));
+  })
+  .post('/dev/tree/:base/:author/apply', koaBody(), async ctx => {
+    if (config.public || !isLoopbackRequest(ctx)) { ctx.status = 403; ctx.body = ''; return; }
+    if (!checkMod(ctx, 'devMod')) { ctx.redirect('/modules'); return; }
+    if (!devModel.canChange()) { ctx.redirect('/dev/tree'); return; }
+    let branch;
+    try { branch = await devPatches.apply(ctx.params.author, ctx.params.base, String(ctx.query.branch || ''), String((ctx.request.body || {}).state || '')); } catch (e) {
+      if (e && e.code) throw errorWith(e.code, { main: devModel.MAIN, path: e.detail || '' });
+      throw e;
+    }
+    await warmAuthorNames([branch]);
+    ctx.body = devRestartView(branch);
+    setTimeout(relaunchOasis, 500);
+  })
+  .post('/dev/revert', koaBody(), async ctx => {
+    if (config.public || !isLoopbackRequest(ctx)) { ctx.status = 403; ctx.body = ''; return; }
+    if (!checkMod(ctx, 'devMod')) { ctx.redirect('/modules'); return; }
+    devPatches.revert();
+    ctx.body = devRestartView(null);
+    setTimeout(relaunchOasis, 500);
+  })
+  .post('/dev/tree/:base/:author/verify', koaBody(), async ctx => {
+    if (!isLoopbackRequest(ctx)) { ctx.status = 403; ctx.body = ''; return; }
+    if (!checkMod(ctx, 'devMod')) { ctx.redirect('/modules'); return; }
+    if (!devModel.canChange()) { ctx.redirect('/dev/tree'); return; }
+    const name = String(ctx.query.branch || '');
+    let made;
+    try { made = await devPatches.verify({ author: ctx.params.author, base: ctx.params.base, name, state: String((ctx.request.body || {}).state || ''), note: stripDangerousTags(String((ctx.request.body || {}).note || '')) }); } catch (e) {
+      throw errorWith(e && (e.code || e.message) === 'devVerifyOwn' ? 'devVerifyOwn' : (e && e.code) || 'actionFailed', { main: devModel.MAIN });
+    }
+    if (made) {
+      try {
+        const branch = await devPatches.branch(ctx.params.author, ctx.params.base, name);
+        await warmAuthorNames([branch]);
+        await notifyBot('DEV_PATCH_VERIFIED', [branch.author], `${await actorLink(getViewerId())} has verified your branch [${devBranchName(branch)}](${devBranchUrl(branch)})`);
+      } catch (_) {}
+    }
+    ctx.redirect(devBranchUrl({ base: ctx.params.base, author: ctx.params.author, name }));
+  })
+  .post('/dev/tree/:base/:author/unverify', koaBody(), async ctx => {
+    if (!isLoopbackRequest(ctx)) { ctx.status = 403; ctx.body = ''; return; }
+    if (!checkMod(ctx, 'devMod')) { ctx.redirect('/modules'); return; }
+    if (!devModel.canChange()) { ctx.redirect('/dev/tree'); return; }
+    const name = String(ctx.query.branch || '');
+    await devPatches.unverify({ author: ctx.params.author, base: ctx.params.base, name });
+    ctx.redirect(devBranchUrl({ base: ctx.params.base, author: ctx.params.author, name }));
+  })
+  .post('/dev/tree/:base/:author/delete', koaBody(), async ctx => {
+    if (!isLoopbackRequest(ctx)) { ctx.status = 403; ctx.body = ''; return; }
+    if (!checkMod(ctx, 'devMod')) { ctx.redirect('/modules'); return; }
+    if (!devModel.canChange()) { ctx.redirect('/dev/tree'); return; }
+    if (ctx.params.author !== getViewerId()) throw new Error('Not the author');
+    await devPatches.removeBranch(ctx.params.base, String(ctx.query.branch || ''));
+    ctx.redirect('/dev/tree');
+  })
+  .post('/dev/tree/:base/:author/comments', koaBodyMiddleware, async ctx => {
+    if (!isLoopbackRequest(ctx)) { ctx.status = 403; ctx.body = ''; return; }
+    if (!checkMod(ctx, 'devMod')) { ctx.redirect('/modules'); return; }
+    const branch = await devPatches.branch(ctx.params.author, ctx.params.base, String(ctx.query.branch || ''));
+    let text = stripDangerousTags(String((ctx.request.body || {}).text || '').trim());
+    const blobMarkdown = await handleBlobUpload(ctx, 'blob');
+    if (blobMarkdown) text += blobMarkdown;
+    if (isBlankText(text)) throw errorWith('publishEmpty', {});
+    if (longText.tooLong(text)) throw new Error('Text too long');
+    await commentsModel.publish({ rootId: branch.root, text: linkMentions(text, await threadPeople(branch.root)) });
+    ctx.redirect(devBranchUrl(branch));
   })
   .post('/dev/community/delete/:id', koaBody(), async ctx => {
     if (!isLoopbackRequest(ctx)) { ctx.status = 403; ctx.body = ''; return; }
     if (!checkMod(ctx, 'devMod')) { ctx.redirect('/modules'); return; }
+    if (!devModel.canChange()) { ctx.redirect('/dev/tree'); return; }
     await devPatches.remove(ctx.params.id);
     ctx.redirect('/dev/community?filter=mine');
   })
@@ -15468,7 +15978,7 @@ router
     try { activityModel.invalidateCache(); } catch (_) {}
     ctx.redirect(`/chats/${encodeURIComponent(ctx.params.chatId)}`);
   })
-  .post("/chats/:chatId/message", koaBody({ multipart: true }), async (ctx) => {
+  .post("/chats/:chatId/message", mentionsByContext, koaBody({ multipart: true }), async (ctx) => {
     if (!checkMod(ctx, 'chatsMod')) { ctx.redirect('/modules'); return; }
     const uid = getViewerId();
     const chat = await chatsModel.getChatById(ctx.params.chatId);
@@ -15678,7 +16188,7 @@ router
     await padsModel.addMemberToPad(ctx.params.id, uid);
     ctx.redirect(`/pads/${encodeURIComponent(ctx.params.id)}`);
   })
-  .post("/pads/entry/:id", koaBody(), async (ctx) => {
+  .post("/pads/entry/:id", mentionsByContext, koaBody(), async (ctx) => {
     if (!checkMod(ctx, 'padsMod')) { ctx.redirect('/modules'); return; }
     const uid = getViewerId();
     const pad = await padsModel.getPadById(ctx.params.id);
@@ -16321,6 +16831,7 @@ router
   })
   .post("/update", koaBody(), async (ctx) => {
     if (!isLoopbackRequest(ctx)) { ctx.status = 403; ctx.body = ''; return; }
+    try { devPatches.revert(); } catch (_) {}
     const exec = require("node:util").promisify(require("node:child_process").exec);
     const repoRoot = path.resolve(__dirname, '..', '..');
     const { stdout, stderr } = await exec("git reset --hard && git pull", { cwd: repoRoot });
@@ -16897,7 +17408,7 @@ router
     const aiPrompt = String(ctx.request.body.ai_prompt || "").trim();
     if (aiPrompt.length > 128) { sendErrorPage(ctx, "Prompt too long. Must be 128 characters or fewer.", { status: 400 }); return; }
     const cfg = getConfig();
-    cfg.ai = { ...(cfg.ai || {}), prompt: aiPrompt, suggestions: ctx.request.body.ai_suggestions === 'on' };
+    cfg.ai = { ...(cfg.ai || {}), prompt: typeof ctx.request.body.ai_prompt === 'string' ? aiPrompt : String(cfg.ai?.prompt || ''), suggestions: ctx.request.body.ai_suggestions === 'on' };
     saveConfig(cfg);
     ctx.redirect("/settings#ai");
   })
@@ -17213,9 +17724,14 @@ const middleware = [
       ctx.query = fields ? { ...Object.fromEntries(Object.entries(fields).filter(([k]) => rest[k] === undefined)), ...rest } : rest;
       ctx.state.keepFields = fields || null;
     }
+    if (ctx.method === 'GET' && ctx.query.pick) {
+      ctx.state.mentionPick = takePick(ctx.query.pick, ctx.path);
+      const { pick, ...rest } = ctx.query;
+      ctx.query = rest;
+    }
     await next();
   },
-  async (ctx, next) => { await require('../models/typed_log').requestScope.run({ capped: false, limit: 0, path: ctx.path, query: ctx.querystring, method: ctx.method, layout: listLayoutOf(ctx), ...(ctx.state.keepFields ? { keepFields: ctx.state.keepFields } : {}), ...(isClearnetPath(ctx.request) ? { cnBase: resolveExternalBaseUrl(ctx) } : {}) }, next); },
+  async (ctx, next) => { await require('../models/typed_log').requestScope.run({ capped: false, limit: 0, path: ctx.path, query: ctx.querystring, method: ctx.method, layout: listLayoutOf(ctx), ...(ctx.state.keepFields ? { keepFields: ctx.state.keepFields } : {}), ...(ctx.state.mentionPick ? { mentionPick: ctx.state.mentionPick } : {}), ...(isClearnetPath(ctx.request) ? { cnBase: resolveExternalBaseUrl(ctx) } : {}) }, next); },
   async (ctx, next) => {
     const kind = ctx.path.slice(1);
     const tribePage = /^\/tribe\/([^/]+)$/.exec(ctx.path);

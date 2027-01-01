@@ -965,8 +965,9 @@ const HistoryList = (rows = []) => {
   return div({ class: 'cards' }, ...cards);
 };
 
-const RulesContent = () => {
-  const points = [
+const courtsRules = () => ({
+  href: '/courts?filter=rules',
+  sections: [{ title: i18n.courtsRulesTitle, texts: [
     i18n.courtsRulesIntro,
     i18n.courtsRulesLifecycle,
     i18n.courtsRulesRoles,
@@ -977,12 +978,16 @@ const RulesContent = () => {
     i18n.courtsRulesPrivacy,
     i18n.courtsRulesMisconduct,
     i18n.courtsRulesGlossary
-  ];
+  ].filter(Boolean) }]
+});
+
+const RulesContent = () => {
+  const [rules] = courtsRules().sections;
   return div(
     { class: 'card' },
-    h2(i18n.courtsRulesTitle),
+    h2(rules.title),
     div({ class: 'rules-points' },
-      points.filter(Boolean).map((t, i) =>
+      rules.texts.map((t, i) =>
         div({ class: 'rules-point' },
           span({ class: 'rules-point-num' }, String(i + 1)),
           span({ class: 'rules-point-text' }, t)
@@ -1321,5 +1326,5 @@ const courtsCaseView = async (state) => {
   );
 };
 
-module.exports = { courtsView, courtsCaseView };
+module.exports = { courtsView, courtsCaseView, courtsRules };
 

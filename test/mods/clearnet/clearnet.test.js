@@ -10,7 +10,7 @@ describe('clearnet: the visitor language', (t) => {
       for (const lang of ['fr', 'ca', 'en']) {
         mv.setLanguage(lang);
         const page = String(renderClearnetPage({ title: 'x', body: '<p>x</p>' }));
-        ok(page.includes(`<html lang="${lang}">`), `${lang}: the html declares the language`);
+        ok(page.includes(`<html lang="${lang}" dir="ltr">`), `${lang}: the html declares the language`);
         ok(page.includes(i18n[lang].cnBrandSub), `${lang}: the header tagline is translated`);
         ok(page.includes(i18n[lang].cnSyncedPeers), `${lang}: the footer is translated`);
         ok(String(renderClearnetNotFound()).includes(escapeHtml(i18n[lang].cnNotAccessible)), `${lang}: the 404 is translated`);

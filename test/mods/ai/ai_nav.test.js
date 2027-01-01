@@ -1,11 +1,10 @@
 const fs = require('fs');
-const path = require('path');
 const { eq, ok } = require('../../helpers/assert');
 
-const CACHE_FILE = path.join(__dirname, '..', '..', '..', 'src', 'AI', 'embeddings', 'routes_cache.json');
-const removeCache = () => { try { if (fs.existsSync(CACHE_FILE)) fs.unlinkSync(CACHE_FILE); } catch (_) {} };
-removeCache();
-process.on('exit', removeCache);
+const VECTORS_FILE = require('../../../src/configs/state-manager').statePath('AI-routes-vectors.json');
+const removeVectors = () => { try { if (fs.existsSync(VECTORS_FILE)) fs.unlinkSync(VECTORS_FILE); } catch (_) {} };
+removeVectors();
+process.on('exit', removeVectors);
 const routesIndexPath = require.resolve('../../../src/AI/routes_index');
 delete require.cache[routesIndexPath];
 const routesIndex = require('../../../src/AI/routes_index');
@@ -21,68 +20,48 @@ const fakeEmbed = async (text) => {
   ];
 };
 
-describe('ai: routes_index.resolveTopK', (t) => {
-  t('returns an array sorted by descending score, capped at K', async () => {
-    const q = await fakeEmbed('I want to buy something at a shop');
-    const top = await routesIndex.resolveTopK(q, { embed: fakeEmbed, threshold: 0 }, 3);
-    ok(Array.isArray(top));
-    ok(top.length <= 3);
-    ok(top.length > 0);
-    for (let i = 1; i < top.length; i++) ok(top[i].score <= top[i - 1].score, 'descending');
+describe('ai: routes_index.resolve', (t) => {
+  t('returns up to three options sorted by descending score', async () => {
+    const found = await routesIndex.resolve('I want to buy something at a shop', { embed: fakeEmbed });
+    ok(Array.isArray(found.options));
+    ok(found.options.length <= 3);
+    ok(found.options.length > 0);
+    for (let i = 1; i < found.options.length; i++) ok(found.options[i].score <= found.options[i - 1].score, 'descending');
   });
 
-  t('items expose path, score, description, mod', async () => {
-    const q = await fakeEmbed('buy shop product');
-    const top = await routesIndex.resolveTopK(q, { embed: fakeEmbed, threshold: 0 }, 5);
-    ok(top.length > 0);
-    const it = top[0];
+  t('options expose path, key, score, mod', async () => {
+    const found = await routesIndex.resolve('buy shop product', { embed: fakeEmbed });
+    ok(found.options.length > 0);
+    const it = found.options[0];
     ok(typeof it.path === 'string' && it.path.startsWith('/'));
+    ok(typeof it.key === 'string' && it.path.startsWith('/' + it.key));
     ok(typeof it.score === 'number');
-    ok(typeof it.description === 'string' && it.description.length > 0);
     ok('mod' in it, 'mod key present (may be null)');
   });
 
   t('isModuleEnabled filter excludes disabled mods', async () => {
-    const q = await fakeEmbed('shop store vendor');
-    const allEnabled = await routesIndex.resolveTopK(q, { embed: fakeEmbed, threshold: 0, isModuleEnabled: () => true }, 60);
-    ok(allEnabled.find(r => r.path === '/shops'));
-    const shopsDisabled = await routesIndex.resolveTopK(q, { embed: fakeEmbed, threshold: 0, isModuleEnabled: (m) => m !== 'shopsMod' }, 60);
-    ok(!shopsDisabled.find(r => r.path === '/shops'));
+    const allEnabled = await routesIndex.resolve('shops', { isModuleEnabled: () => true });
+    ok(allEnabled.options.find(r => r.key === 'shops'));
+    const shopsDisabled = await routesIndex.resolve('shops', { isModuleEnabled: (m) => m !== 'shopsMod' });
+    ok(!shopsDisabled.options.find(r => r.key === 'shops'));
   });
 
-  t('threshold filters out low scores', async () => {
-    const q = await fakeEmbed('zzz nonsensical query no matches');
-    const top = await routesIndex.resolveTopK(q, { embed: fakeEmbed, threshold: 0.5 }, 10);
-    for (const r of top) ok(r.score >= 0.5, `score ${r.score} >= 0.5`);
+  t('a query that matches nothing gives no jump and no options', async () => {
+    const found = await routesIndex.resolve('zzz qqq xxx', { embed: fakeEmbed });
+    eq(found.jump, null);
+    eq(found.options.length, 0);
   });
 
-  t('K=0 returns at least 1 entry (lower-bounded to 1)', async () => {
-    const q = await fakeEmbed('shop');
-    const top = await routesIndex.resolveTopK(q, { embed: fakeEmbed, threshold: 0 }, 0);
-    ok(top.length <= 1);
+  t('shop-related query offers /shops or /market', async () => {
+    const found = await routesIndex.resolve('buy and sell products');
+    const keys = found.options.map(r => r.key);
+    ok(keys.includes('shops') || keys.includes('market'), `expected shops or market, got ${keys.join(',')}`);
   });
 
-  t('shop-related query ranks /shops or /market near the top', async () => {
-    const q = await fakeEmbed('I want to buy a product');
-    const top = await routesIndex.resolveTopK(q, { embed: fakeEmbed, threshold: 0 }, 5);
-    const paths = top.map(r => r.path);
-    ok(paths.includes('/shops') || paths.includes('/market'), `expected /shops or /market in top 5, got ${paths.join(',')}`);
-  });
-});
-
-describe('ai: routes_index.resolveBest backward compat', (t) => {
-  t('returns single best entry above threshold', async () => {
-    const q = await fakeEmbed('encrypted chat room');
-    const best = await routesIndex.resolveBest(q, { embed: fakeEmbed, threshold: 0 });
-    ok(best);
-    ok(typeof best.path === 'string' && best.path.startsWith('/'));
-    ok(typeof best.score === 'number');
-  });
-
-  t('returns null when no entry meets threshold', async () => {
-    const q = await fakeEmbed('zzz nonsensical query no matches');
-    const best = await routesIndex.resolveBest(q, { embed: fakeEmbed, threshold: 0.99 });
-    eq(best, null);
+  t('the name of a place jumps to it, in the language of the viewer', async () => {
+    const places = [{ key: 'shops', name: 'Tiendas', about: 'Descubre y gestiona tiendas en la red.' }];
+    eq((await routesIndex.resolve('tiendas', { places })).jump, '/shops');
+    eq((await routesIndex.resolve('shops', { places })).jump, '/shops');
   });
 });
 

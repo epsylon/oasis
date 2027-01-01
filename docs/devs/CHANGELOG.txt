@@ -1,3 +1,8 @@
+2026-12-31 · OASIS 1.4.6
+- Inhabitants: a short suffix tells apart those who share a name.
+- Dev: community branches with their own code, which others verify and apply.
+- AI: mention @42 anywhere and choose a private or a public answer.
+
 2026-12-29 · OASIS 1.4.5
 - UX: new Operating System mode, with a desktop, folders and a start menu.
 - Dev: upload and download code made by the community.

@@ -1,10 +1,21 @@
 const { form, button, div, h2, p, section, table, tr, td, input, a, br, ul, li, span, strong } = require("../server/node_modules/hyperaxe");
-const { template, i18n } = require('./main_views');
+const { template, i18n, osPlaces } = require('./main_views');
 const { getConfig } = require('../configs/config-manager.js');
 const { PRESETS: PRESET_LIST } = require('../models/workflows_model');
 
+const moduleHrefs = () => {
+  const { MODULES } = require('../AI/routes_index');
+  const found = new Map();
+  for (const place of osPlaces()) {
+    const mod = MODULES.get(place.key);
+    if (mod && !found.has(mod)) found.set(mod, place.href);
+  }
+  return found;
+};
+
 const modulesView = () => {
   const config = getConfig().modules;
+  const hrefs = moduleHrefs();
   const modules = [
     { name: 'agenda', label: i18n.modulesAgendaLabel, description: i18n.modulesAgendaDescription },
     { name: 'ai', label: i18n.modulesAILabel, description: i18n.modulesAIDescription },
@@ -129,7 +140,7 @@ const modulesView = () => {
           ),
           modules.map(mod => 
             tr(
-              td(a({ href: `/${mod.name}` }, mod.label)),
+              td(hrefs.has(`${mod.name}Mod`) ? a({ href: hrefs.get(`${mod.name}Mod`) }, mod.label) : mod.label),
               td(p(mod.description)),
               td(
                 input({

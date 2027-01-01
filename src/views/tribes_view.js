@@ -1213,7 +1213,7 @@ const renderForumThreadDetail = (tribe, allItems, threadId, member) => {
         div({ class: 'comment-body-row' },
           div({ class: 'comment-vote-col' }, forumScoreBox(tribe, r, member, threadId)),
           div({ class: 'comment-text-col' },
-            div(...String(r.description || '').split('\n').map(l => l.trim()).filter(Boolean).map(l => p(...tribeText(tribe, l, { zoomImages: true }))))
+            div(...require('./forum_view').replyParts(r.description).map(l => p(...tribeText(tribe, l, { zoomImages: true }))))
           )
         )
       )

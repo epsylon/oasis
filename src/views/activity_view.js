@@ -21,8 +21,8 @@ const { renderCampaignStatusChip, renderCampaignOutcomeChip, renderCampaignCateg
 const opinionCategories = require('../backend/opinion_categories');
 const { roomNumberOf } = require('../models/phone_number');
 
-const cardTitleRow = (title, href) => title ? div({ class: 'shop-title-row' }, h2({ class: 'tribe-card-title' }, href ? a({ href }, title) : title)) : null;
 const cardTitleLink = (title, href) => title ? div({ class: 'card-field' }, href ? a({ href, class: 'card-value user-link' }, title) : span({ class: 'card-value' }, title)) : null;
+const cardTitleRow = (title, href) => !title ? null : href ? cardTitleLink(title, href) : div({ class: 'shop-title-row' }, h2({ class: 'tribe-card-title' }, title));
 const cardMeta = (icon, ...nodes) => p({ class: 'job-meta-line' }, `${icon} `, ...nodes);
 const cardChipLine = (icon, text) => text ? div({ class: 'card-chip-line' }, renderCountChip(icon, null, String(text))) : null;
 const cardDate = (value) => value && moment(value).isValid() ? cardChipLine('◷', moment(value).format('YYYY/MM/DD HH:mm')) : null;
@@ -520,7 +520,7 @@ const renderTribeOpenedCard = (action, date, authorName, following = null, retur
       )]
     }),
     div({ class: 'card-section' },
-      c.title ? h2(origin.href ? a({ href: origin.href }, c.title) : c.title) : null,
+      cardTitleRow(c.title, origin.href),
       c.description ? p({ class: 'post-text post-text-pre' }, ...renderStyledText(excerptText(c.description, 600))) : null,
       c.date || c.location ? p({ class: 'post-text' }, [c.date, c.location].filter(Boolean).join(' · ')) : null,
       media,
@@ -711,9 +711,7 @@ function renderActionCards(actions, userId, allActions, spreadMap = new Map(), e
       if (isAnonymous === true) { skip = true; }
       cardBody.push(
         div({ class: 'card-section tribe' },
-          h2({ class: 'tribe-title' },
-            a({ href: `/tribe/${encodeURIComponent(action.id)}`, class: "user-link" }, title)
-          ),
+          cardTitleLink(title, `/tribe/${encodeURIComponent(action.id)}`),
           image
             ? (/^(\/|https?:)/.test(String(image))
                 ? renderZoomableImage(image, { imgClass: 'feed-image tribe-image' })
@@ -1369,7 +1367,7 @@ function renderActionCards(actions, userId, allActions, spreadMap = new Map(), e
       const padTitle = content.title || action.title || '';
       cardBody.push(
         div({ class: 'card-section' },
-          cardTitleRow(padTitle || padKey, padKey ? `/pads/${encodeURIComponent(padKey)}` : null)
+          cardTitleLink(padTitle || padKey, padKey ? `/pads/${encodeURIComponent(padKey)}` : null)
         )
       );
     }
@@ -1402,7 +1400,7 @@ function renderActionCards(actions, userId, allActions, spreadMap = new Map(), e
       const listTitle = content.title || action.title || '';
       cardBody.push(
         div({ class: 'card-section' },
-          cardTitleRow(listTitle || listKey, listKey ? `/mailing/${encodeURIComponent(listKey)}` : null)
+          cardTitleLink(listTitle || listKey, listKey ? `/mailing/${encodeURIComponent(listKey)}` : null)
         )
       );
     }

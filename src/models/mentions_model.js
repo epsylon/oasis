@@ -3,6 +3,7 @@ const pull = require('../server/node_modules/pull-stream');
 const { readTyped, CONTENT_TYPES } = require('./typed_log');
 const { isComment } = require('./comments_model');
 const { WORD_CHARS } = require('../backend/word_chars');
+const nameCache = require('../backend/nameCache');
 
 const SEEN_FILE = 'oasis-mentions-seen';
 const ARCHIVE_FILE = 'oasis-mentions-archived';
@@ -79,7 +80,20 @@ module.exports = ({ cooler }) => {
   };
 
   const escapeRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const nameRes = (names) => names.map(n => new RegExp(`(^|[^${WORD_CHARS}\\[\\]/@])@${escapeRe(n)}(?=$|[^${WORD_CHARS}/+=])`, 'i'));
+  const TAG_RE = `${escapeRe(nameCache.TAG_SEPARATOR)}([A-Za-z0-9]{${nameCache.TAG_MIN},${nameCache.TAG_MAX}})(?![A-Za-z0-9])`;
+  const nameRes = (names) => names.map(n => ({ name: n, re: new RegExp(`(^|[^${WORD_CHARS}\\[\\]/@])@${escapeRe(n)}(?:${TAG_RE}|(?=$|[^${WORD_CHARS}/+=@]))`, 'gi') }));
+  const namesMe = (text, byName, feedId, arrived) => byName.some(({ name, re, sharedSince }) =>
+    [...text.matchAll(re)].some(found => (found[2] ? nameCache.tagOf(feedId).startsWith(found[2].toLowerCase()) : sharedSince === Infinity || arrived < sharedSince)));
+  const sharedSince = (messages, feedId, name) => {
+    let since = Infinity;
+    for (const m of messages) {
+      const v = m && m.value;
+      const c = v && v.content;
+      if (!c || c.type !== 'about' || String(v.author) === String(feedId) || c.about !== v.author || !nameCache.sameName(c.name, name)) continue;
+      since = Math.min(since, Number(m.timestamp) || 0);
+    }
+    return since === Infinity && nameCache.named(name).some(feed => feed !== feedId) ? 0 : since;
+  };
   const myNamesOf = (messages, feedId) => {
     let latest = null;
     for (const m of messages) {
@@ -91,11 +105,11 @@ module.exports = ({ cooler }) => {
     }
     return latest ? [latest.name] : [];
   };
-  const mentionsText = (content, feedId, byName = []) => {
+  const mentionsText = (content, feedId, byName = [], arrived = Infinity) => {
     const bare = feedId.startsWith('@') ? feedId.slice(1) : feedId;
     for (const field of TEXT_FIELDS) {
       const v = content[field];
-      if (typeof v === 'string' && (v.includes(feedId) || v.includes(bare) || byName.some(re => re.test(v)))) return true;
+      if (typeof v === 'string' && (v.includes(feedId) || v.includes(bare) || namesMe(v, byName, feedId, arrived))) return true;
     }
     if (Array.isArray(content.tags)) {
       if (content.tags.some(t => typeof t === 'string' && (t.includes(feedId) || t.includes(bare)))) return true;
@@ -127,7 +141,7 @@ module.exports = ({ cooler }) => {
       const myFeedId = ssbClient.id;
       const messages = await getAllMessages(ssbClient, opts.quiet === true);
       const last = messages.length ? messages[messages.length - 1] : null;
-      const fingerprint = `${myFeedId}|${messages.length}|${last && last.key}`;
+      const fingerprint = `${myFeedId}|${messages.length}|${last && last.key}|${nameCache.size()}`;
       const fresh = (scanCache.fingerprint === fingerprint && scanCache.fresh)
         ? scanCache.fresh
         : (() => {
@@ -136,15 +150,16 @@ module.exports = ({ cooler }) => {
 
       const out = [];
       const seen = new Set();
-      const byName = nameRes(myNamesOf(messages, myFeedId));
+      const byName = nameRes(myNamesOf(messages, myFeedId)).map(entry => ({ ...entry, sharedSince: sharedSince(messages, myFeedId, entry.name) }));
+      const arrivedAt = (m) => Number(m && m.timestamp) || Infinity;
       const chunks = new Map();
       for (const m of messages) {
         const c = m && m.value && m.value.content;
         if (c && c.type === CHUNK_TYPE && typeof c.text === 'string') chunks.set(m.key, { author: m.value.author, text: c.text });
       }
-      const inChunks = (c, author) => Array.isArray(c.chunks) && c.chunks.some(k => {
+      const inChunks = (c, author, arrived) => Array.isArray(c.chunks) && c.chunks.some(k => {
         const part = chunks.get(k);
-        return !!part && part.author === author && mentionsText({ text: part.text }, myFeedId, byName);
+        return !!part && part.author === author && mentionsText({ text: part.text }, myFeedId, byName, arrived);
       });
       for (const m of messages) {
         const v = m && m.value;
@@ -157,7 +172,7 @@ module.exports = ({ cooler }) => {
         if (c.tribeId && c.type !== 'tribe') continue;
         if (String(v.author) === String(myFeedId)) continue;
         if (vg.tipOf(m.key) !== m.key || !vg.roots.has(vg.rootOf(m.key))) continue;
-        if (!mentionsList(c, myFeedId) && !mentionsText(c, myFeedId, byName) && !inChunks(c, v.author)) continue;
+        if (!mentionsList(c, myFeedId) && !mentionsText(c, myFeedId, byName, arrivedAt(m)) && !inChunks(c, v.author, arrivedAt(m))) continue;
         if (seen.has(m.key)) continue;
         seen.add(m.key);
         out.push({
@@ -263,3 +278,4 @@ module.exports = ({ cooler }) => {
     }
   };
 };
+module.exports.TEXT_FIELDS = TEXT_FIELDS;

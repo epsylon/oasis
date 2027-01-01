@@ -1,4 +1,5 @@
-const { div, h2, p, section, button, form, textarea, span, input, br } = require("../server/node_modules/hyperaxe");
+const { div, h2, p, section, button, form, textarea, span, input, br, img } = require("../server/node_modules/hyperaxe");
+const agent = require('../AI/identity');
 const moment = require("../server/node_modules/moment");
 const { template, i18n, userLinkLabel } = require('./main_views');
 const config = require('../server/ssb_config');
@@ -16,24 +17,43 @@ const statusBanner = (status) => {
 };
 
 const renderAnswerText = (text) => {
-  const lines = String(text || '').split('\n').map(l => l.trim()).filter(Boolean);
-  return lines.flatMap((line, i) => (i > 0 ? [br()] : []).concat(renderStyledText(line)));
+  const lines = String(text || '').trim().split('\n').map(l => l.trim());
+  return lines.flatMap((line, i) => (i > 0 ? [br()] : []).concat(line ? renderStyledText(line) : []));
 };
 
 const myNick = () => { try { return userLinkLabel(config.keys.id); } catch (_) { return '@me'; } };
 
+const voteCounts = (up, down) => [
+  span({ class: 'votes-count' }, `▲ ${up}`),
+  span({ class: 'votes-count votes-count-negative' }, `▼ ${down}`)
+];
+
 const ratingRow = (entry) => {
-  if (entry.source !== 'model') return null;
-  const rating = Math.max(0, Math.min(5, Number(entry.rating) || 0));
-  if (entry.trainStatus === 'approved') {
-    return div({ class: 'ai-rating ai-rating-done', title: i18n.aiTrainApproved },
-      span({ class: 'ai-stars-static' }, '★'.repeat(rating || 5) + '☆'.repeat(5 - (rating || 5))),
-      span({ class: 'ai-rating-label' }, i18n.aiTrainApproved)
+  if (entry.source === 'model') {
+    if (entry.trainStatus === 'approved') return div({ class: 'ai-rating ai-rating-done' }, ...voteCounts(1, 0), span({ class: 'ai-rating-label' }, i18n.aiVotedGood));
+    if (entry.trainStatus === 'rejected') return div({ class: 'ai-rating ai-rating-done' }, ...voteCounts(0, 1), span({ class: 'ai-rating-label' }, i18n.aiVotedBad));
+    if (entry.trainStatus !== 'pending') return null;
+    return div({ class: 'ai-rating' },
+      form({ method: 'POST', action: '/ai/approve', class: 'forum-votes' },
+        input({ type: 'hidden', name: 'ts', value: String(entry.timestamp) }),
+        button({ type: 'submit', class: 'forum-vote forum-vote-up', title: i18n.aiApproveGood }, '▲ 0')
+      ),
+      form({ method: 'POST', action: '/ai/reject', class: 'forum-votes' },
+        input({ type: 'hidden', name: 'ts', value: String(entry.timestamp) }),
+        button({ type: 'submit', class: 'forum-vote forum-vote-down', title: i18n.aiApproveBad }, '▼ 0')
+      )
     );
   }
-  return form({ method: 'POST', action: '/ai/approve', class: 'ai-rating ai-stars', title: i18n.aiApproveTrain },
+  if (entry.source !== 'network' || !entry.exchange) return null;
+  const up = Number(entry.approvers) || 0;
+  const down = Number(entry.objectors) || 0;
+  if (entry.voted) return div({ class: 'ai-rating ai-rating-done' }, ...voteCounts(up, down), span({ class: 'ai-rating-label' }, entry.voted === 'no' ? i18n.aiVotedBad : i18n.aiVotedGood));
+  return form({ method: 'POST', action: '/ai/exchange/vote', class: 'forum-votes ai-rating' },
+    input({ type: 'hidden', name: 'target', value: String(entry.exchange) }),
     input({ type: 'hidden', name: 'ts', value: String(entry.timestamp) }),
-    ...[5, 4, 3, 2, 1].map(n => button({ type: 'submit', name: 'rating', value: String(n), class: 'ai-star-btn', title: `${n} ★` }, '★'))
+    input({ type: 'hidden', name: 'returnTo', value: '/ai' }),
+    button({ type: 'submit', name: 'helpful', value: 'yes', class: 'forum-vote forum-vote-up', title: i18n.aiApproveGood }, `▲ ${up}`),
+    button({ type: 'submit', name: 'helpful', value: 'no', class: 'forum-vote forum-vote-down', title: i18n.aiApproveBad }, `▼ ${down}`)
   );
 };
 
@@ -60,7 +80,7 @@ const renderEntry = (entry, { split = false } = {}) => {
     split ? span({ id: 'oasis-ai-split' }) : null,
     thinking ? null : div({ class: 'chat-bubble-row chat-bubble-row-self ai-row' },
       div({ class: `chat-message chat-message-self ai-bubble-42 ai-bubble-${entry.source || 'model'}` },
-        span({ class: 'chat-bubble-sender chat-bubble-sender-owner' }, '🤖 42'),
+        span({ class: 'chat-bubble-sender chat-bubble-sender-owner ai-says-who', title: agent.id }, img({ src: agent.avatar, alt: '', class: 'ai-says-avatar' }), agent.name),
         div({ class: 'chat-message-text' }, ...renderAnswerText(entry.answer)),
         span({ class: 'chat-bubble-time' }, time),
         ratingRow(entry)

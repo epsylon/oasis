@@ -37,6 +37,7 @@ const isModelInstalled = () => { try { return fs.existsSync(MODEL_PATH); } catch
 let starting = null;
 const start = () => {
   if (started) return starting || Promise.resolve();
+  if (!isModelInstalled()) return Promise.resolve();
   started = true;
   if (process.env.OASIS_TEST) return Promise.resolve();
   starting = pickPort().then((port) => { PORT = port; spawnService(); }).catch(() => { spawnService(); }).finally(() => { starting = null; });
@@ -50,6 +51,7 @@ const spawnService = () => {
       env: { ...process.env, OASIS_AI_TOKEN: token, OASIS_AI_PORT: String(PORT), OASIS_AI_PARENT_PID: String(process.pid), OASIS_AI_MODEL: MODEL_PATH }
     });
     child.on('exit', () => { child = null; started = false; });
+    child.on('error', () => { child = null; started = false; });
   } catch (_) { child = null; started = false; }
 };
 

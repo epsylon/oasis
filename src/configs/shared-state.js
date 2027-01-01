@@ -28,11 +28,14 @@ let _matchIdx = -1;
 let _sectionMatches = new Map();
 const _dismissedSuggestions = new Set();
 let _suggestionsQuiet = false;
+let _aiAsides = [];
 let _featuredEmergency = null;
 let _dismissedEmergency = null;
 
 module.exports = {
   getInboxCount: () => _inboxCount,
+  getAiAsides: () => _aiAsides,
+  setAiAsides: (list) => { _aiAsides = Array.isArray(list) ? list : []; },
   getOsApps: () => _osApps,
   setOsApps: (list) => { _osApps = Array.isArray(list) ? list : []; },
   getOsUses: () => _osUses,

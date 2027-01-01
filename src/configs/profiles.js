@@ -8,6 +8,7 @@ const MOVING = '.moving-';
 const RESTORING = '.restoring-';
 const DIR_RE = /^\.ssb-oasis_[A-Za-z0-9_-]{8}$/;
 const RELAUNCH_CODE = 75;
+const relaunch = () => process.exit(RELAUNCH_CODE);
 const MAX_ACCOUNTS = 3;
 const COPIED = ['oasis-config.json', 'oasis-server-config.json'];
 const NODE_FILES = new Set(['profiles', 'profiles.json']);
@@ -358,7 +359,7 @@ const blobFile = (dir, blobId) => {
 };
 
 module.exports = {
-  MAIN, RELAUNCH_CODE, MAX_ACCOUNTS, active, isKey, rootDir, profilesDir, dirOf, stateDirOf, shortOf, reset,
+  MAIN, RELAUNCH_CODE, relaunch, MAX_ACCOUNTS, active, isKey, rootDir, profilesDir, dirOf, stateDirOf, shortOf, reset,
   accounts, currentKey, current, others, otherIds, deletable, canCreate, defaultKey,
   activate, resolve, launchStateDir, create, remove, travel, touch, blobFile, stageRestore, ubiClaimant, noteUbiClaim
 };

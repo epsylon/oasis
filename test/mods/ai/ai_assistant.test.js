@@ -37,7 +37,7 @@ describe('ai: questions about the network are answered from live data, not from 
   t('the ECO value comes from the exchange, and says so when the wallet is not synced', async () => {
     const synced = { banking: { listBanking: async () => ({ exchange: { isSynced: true, ecoValue: 0.25, ecoTimeMs: 4 * 3600000, totalSupply: 1000, currentSupply: 900, inflationFactor: 12, inflationMonthly: 1, pubsSupply: 10, holdingSupply: 890 } }) } };
     const facts = await intents.run('exchange', { models: synced, me, sharedState, hrefFor });
-    ok(/Value of 1 ECO right now: 0\.2500/.test(facts[0].text) && /4\.00 hours/.test(facts[0].text));
+    ok(/1 ECO is worth 0\.2500/.test(facts[0].text) && /4\.00 hours/.test(facts[0].text));
     ok(facts.every(f => f.href === '/banking?filter=exchange'));
     const unsynced = { banking: { listBanking: async () => ({ exchange: { isSynced: false } }) } };
     const none = await intents.run('exchange', { models: unsynced, me, sharedState, hrefFor });
@@ -95,22 +95,22 @@ describe('ai: questions about the network are answered from live data, not from 
     const rels = { [other]: { following: true, followsMe: true }, [users[1].id]: { following: true, followsMe: false }, [users[2].id]: { following: false, followsMe: true } };
     const models = { inhabitants: { listInhabitants: async () => users }, friend: { getRelationship: async (id) => rels[id] } };
     const facts = await intents.run('relationships', { models, me, sharedState, hrefFor });
-    ok(/Mutual contacts: 1 · Other/.test(facts[0].text));
-    ok(/You follow: 2 · also Pat/.test(facts[1].text));
-    ok(/Follow you: 2 · also Quinn/.test(facts[2].text));
+    ok(/one mutual contact: Other/.test(facts[0].text));
+    ok(/You follow 2 inhabitants: Other, Pat/.test(facts[1].text));
+    ok(/2 inhabitants follow you: Other, Quinn/.test(facts[2].text));
   });
 
   t('counters come straight from the shared state', async () => {
     const inbox = await intents.run('inbox', { sharedState, me, hrefFor, models: {} });
-    ok(/messages: 2/.test(inbox[0].text) && /notifications: 3/.test(inbox[1].text) && /mentions: 1/.test(inbox[2].text));
+    ok(/2 unread private messages/.test(inbox[0].text) && /3 unread bot notifications/.test(inbox[1].text) && /one unread mention/.test(inbox[2].text));
     const network = await intents.run('network', { sharedState, me, hrefFor, models: {} });
-    ok(/Inhabitants: 61/.test(network[0].text) && /never/.test(network[3].text));
+    ok(/61 inhabitants/.test(network[0].text) && /never/.test(network[3].text));
   });
 
   t('a failing model never breaks the answer: the runner returns null', async () => {
     const models = { events: { listAll: async () => { throw new Error('boom'); } } };
     const facts = await intents.run('events', { models, me, sharedState, hrefFor });
-    ok(Array.isArray(facts) && /none upcoming/.test(facts[0].text));
+    ok(Array.isArray(facts) && /no upcoming events/.test(facts[0].text));
     eq(await intents.run('nope', {}), null);
   });
 });
@@ -125,16 +125,23 @@ describe('ai: the network knowledge is ranked before it reaches the model', (t) 
   const cosine = (a, b) => a.reduce((s, x, i) => s + x * b[i], 0);
   const embed = async (t) => vecFor(t);
 
-  t('approved exchanges close to the question come first, votes and rating break ties', async () => {
-    const net = makeNetwork(); const A = makePeer(net); A.setActor();
+  t('approved exchanges close to the question come first, and the approvals of those you follow break ties', async () => {
+    const net = makeNetwork(); const A = makePeer(net); const B = makePeer(net); A.setActor();
     const ctxMod = require(guardsPath + 'buildAIContext.js');
     ctxMod.useCooler(A.cooler);
-    await ctxMod.publishExchange({ q: 'what is the UBI in oasis', a: 'A monthly income paid by PUBs', rating: 5 });
-    await ctxMod.publishExchange({ q: 'what is the UBI in oasis', a: 'Something vague', rating: 1 });
+    const good = await ctxMod.publishExchange({ q: 'what is the UBI in oasis', a: 'A monthly income paid by PUBs', rating: 1 });
+    await ctxMod.publishExchange({ q: 'what is the UBI in oasis', a: 'Something vague', rating: 5 });
     await ctxMod.publishExchange({ q: 'how do I bake bread', a: 'With flour', rating: 5 });
+    const ssbA = await A.cooler.open();
+    await new Promise((res, rej) => ssbA.publish({ type: 'contact', contact: B.keypair.id, following: true }, (e) => e ? rej(e) : res()));
+    B.setActor();
+    ctxMod.useCooler(B.cooler);
+    await ctxMod.publishExchangeVote({ targetId: good.key, helpful: true });
+    A.setActor();
+    ctxMod.useCooler(A.cooler);
     const ranked = await ctxMod.rankExchanges('what is the UBI in oasis', { embed, cosine, k: 5 });
     ok(ranked.length >= 2, 'the two UBI answers are found');
-    eq(ranked[0].answer, 'A monthly income paid by PUBs', 'the best rated identical question wins');
+    eq(ranked[0].answer, 'A monthly income paid by PUBs', 'the answer approved by more inhabitants wins, whatever its author rated it');
     ok(!ranked.some(x => /bread/.test(x.question)) || ranked.findIndex(x => /bread/.test(x.question)) > 1, 'unrelated knowledge does not come first');
   });
 
@@ -203,7 +210,7 @@ describe('ai: nothing personal leaves the node through the assistant', (t) => {
       { question: 'reused', answer: 'From the network', timestamp: 3, trainStatus: 'approved', source: 'network' },
       { question: 'failed', answer: 'I cannot answer properly.', timestamp: 4, trainStatus: 'rejected', source: 'error' }
     ], '', {}).toString();
-    eq((page.match(/ai-star-btn/g) || []).length, 5, 'only the model answer offers the five stars');
+    eq((page.match(/action="\/ai\/approve"/g) || []).length, 1, 'only the model answer can be approved');
     notOk(/ai-fact-link/.test(page), 'the facts used are not rendered');
   });
 

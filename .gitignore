@@ -14,6 +14,7 @@ src/configs/*
 !src/configs/shared-state.js
 !src/configs/state-manager.js
 !src/configs/profiles.js
+!src/configs/applied-code.js
 !src/configs/server-config.json
 !src/configs/invite-codes.json
 test/results/

@@ -37,9 +37,15 @@ const BLOB_TORRENT_RE = /\[torrent:([^\]\[\n]{0,160})\]\(\s*(&[^)\s]{1,120}\.sha
 const BLOB_FILE_RE = /(?<!!)\[(?!(?:video|audio|pdf|torrent):)([^\]\n]{1,160})\]\(\s*(&[^)\s]+\.sha256|\/blob\/sealed\/[^)\s]{1,600})\s*\)/g;
 const MD_MENTION_RE = /\[@([^\]\[\n]{1,120})\]\(@?([A-Za-z0-9+/=.\-]{1,120}\.ed25519)\)/g;
 const RAW_MENTION_RE = /@([A-Za-z0-9+/]{43}=\.ed25519)/g;
-const BARE_MENTION_RE = new RegExp(`(^|[^${WORD_CHARS}\\[\\]/@])@([${WORD_CHARS}.\\-]{1,64})(?=$|[^${WORD_CHARS}/+=])`, 'g');
+const BARE_MENTION_RE = new RegExp(`(^|[^${WORD_CHARS}\\[\\]/@])@([${WORD_CHARS}.\\-]{1,64})(?=$|[^${WORD_CHARS}/+=@])`, 'g');
 let mentionResolver = null;
 const setMentionResolver = (fn) => { mentionResolver = typeof fn === 'function' ? fn : null; };
+const AGENT = require('../AI/identity');
+const agentSaid = (text) => {
+  const found = new RegExp(AGENT_SAYS_RE.source, 'i').exec(String(text || ''));
+  return found ? found.index + found[1].length : -1;
+};
+const AGENT_SAYS_RE = new RegExp(`(^|\\n)@${AGENT.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}:[ \\t]?([\\s\\S]*)$`, 'gi');
 const bareMentionName = (token) => (/\.ed25519$/i.test(token) ? '' : token.replace(/[.\-]+$/, ''));
 const MENTION_EXTRA_WORDS = 3;
 const NEXT_NAME_WORD_RE = new RegExp(`^ ([${WORD_CHARS}.\\-]{1,64})`);
@@ -53,6 +59,11 @@ const pickMention = (feeds, near) => {
     if (close.length > 1) return null;
   }
   return null;
+};
+const MENTION_TAG_RE = new RegExp(`^${nameCache.TAG_SEPARATOR}([A-Za-z0-9]{${nameCache.TAG_MIN},${nameCache.TAG_MAX}})(?![A-Za-z0-9])`);
+const mentionTagAt = (text, at) => {
+  const found = MENTION_TAG_RE.exec(text.slice(at, at + nameCache.TAG_MAX + 2));
+  return found ? found[1] : '';
 };
 const resolveBareMention = (text, nameStart, token, resolver = mentionResolver, near = null) => {
   const first = bareMentionName(token);
@@ -71,15 +82,20 @@ const resolveBareMention = (text, nameStart, token, resolver = mentionResolver, 
   for (const name of names.reverse()) {
     const feeds = mentionCandidates(name, resolver);
     if (!feeds.length) continue;
-    const feedId = pickMention(feeds, near);
-    return feedId ? { name, feedId } : { name, feeds };
+    const tag = mentionTagAt(text, nameStart + name.length).toLowerCase();
+    const among = tag ? feeds.filter(f => nameCache.tagOf(f).startsWith(tag)) : feeds;
+    const length = tag ? name.length + nameCache.TAG_SEPARATOR.length + tag.length : name.length;
+    if (!among.length) return { name, none: true, length };
+    const feedId = pickMention(among, near);
+    return feedId ? { name, feedId, length } : { name, feeds: among, length };
   }
   return null;
 };
 const MENTION_MASK = '@oasis';
 const maskMentions = (value, mask = MENTION_MASK) => {
   if (typeof value !== 'string' || value.indexOf('@') === -1) return value;
-  const src = value.replace(MD_MENTION_RE, mask).replace(RAW_MENTION_RE, mask);
+  const tagAfterMask = new RegExp(`${mask.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}${MENTION_TAG_RE.source.slice(1)}`, 'g');
+  const src = value.replace(MD_MENTION_RE, mask).replace(RAW_MENTION_RE, mask).replace(tagAfterMask, mask);
   let out = '';
   let last = 0;
   for (const m of src.matchAll(BARE_MENTION_RE)) {
@@ -88,7 +104,7 @@ const maskMentions = (value, mask = MENTION_MASK) => {
     const hit = resolveBareMention(src, at + 1, m[2]);
     if (!hit) continue;
     out += src.slice(last, at) + mask;
-    last = at + 1 + hit.name.length;
+    last = at + 1 + hit.length;
   }
   return out + src.slice(last);
 };
@@ -160,7 +176,7 @@ const shortInternalId = (id) => {
 
 const placeTitle = (id) => {
   const value = String(id || '');
-  if (value.startsWith('@')) { const name = nameCache.get(value); return name ? `@${name}` : ''; }
+  if (value.startsWith('@')) { const name = nameCache.get(value); return name ? `@${nameCache.tagged(value, name)}` : ''; }
   if (!value.startsWith('%')) return '';
   try { return require('../models/typed_log').titleOf(value) || ''; } catch (_) { return ''; }
 };
@@ -187,11 +203,13 @@ const internalLink = (href, kind, id) => {
 
 const mentionLabel = (feedId, name) => {
   const given = String(name || '').trim();
-  const known = (given && !/\.ed25519$/i.test(given) ? given : '') || nameCache.get(feedId);
-  return known ? `@${known}` : shortInternalId(feedId);
+  const known = nameCache.get(feedId) || (given && !/\.ed25519$/i.test(given) ? given : '');
+  return known ? `@${nameCache.tagged(feedId, known)}` : shortInternalId(feedId);
 };
 
 const mentionLink = (feedId, name) => a({ href: `/author/${encodeURIComponent(feedId)}`, class: 'user-link mention-link' }, mentionLabel(feedId, name));
+const blankOut = (found) => ' '.repeat(found.length);
+const withoutCode = (text) => String(text || '').replace(CODE_BLOCK_RE, blankOut).replace(INLINE_CODE_RE, blankOut);
 const MAX_DEPTH = 8;
 
 const headerLevel = (hashes) => Math.min(3, String(hashes || '#').length);
@@ -216,6 +234,7 @@ function renderStyledText(value, opts = {}) {
   const allMatches = [];
   const push = (m, extra) => allMatches.push({ index: m.index, length: m[0].length, ...extra });
   const styled = opts.linksOnly !== true;
+  if (styled) for (const m of text.matchAll(AGENT_SAYS_RE)) allMatches.push({ index: m.index + m[1].length, length: m[0].length - m[1].length, type: 'agent-says', body: m[2] });
   if (styled) for (const m of text.matchAll(ESCAPE_RE)) push(m, { type: 'escaped', body: m[1] });
   for (const m of text.matchAll(WIKILINK_RE)) {
     const place = placeOf(m[1]);
@@ -245,8 +264,8 @@ function renderStyledText(value, opts = {}) {
     if (!name) continue;
     const at = m.index + m[1].length;
     const hit = opts.internalLinks !== false ? resolveBareMention(text, at + 1, m[2], mentionResolver, opts.mentionScope) : null;
-    allMatches.push(hit
-      ? { index: at, length: hit.name.length + 1, type: 'bare-mention', name: hit.name, feedId: hit.feedId, shared: !hit.feedId }
+    allMatches.push(hit && !hit.none
+      ? { index: at, length: hit.length + 1, type: 'bare-mention', name: hit.name, feedId: hit.feedId, shared: !hit.feedId }
       : { index: at, length: name.length + 1, type: 'bare-mention', name });
   }
   for (const m of text.matchAll(INTERNAL_PATH_RE)) {
@@ -310,6 +329,11 @@ function renderStyledText(value, opts = {}) {
       result.push(span({ class: 'rt-rule' }));
     } else if (m.type === 'header') {
       result.push(span({ class: `rt-header rt-header-${m.level}` }, ...inner(m.body)));
+    } else if (m.type === 'agent-says') {
+      result.push(span({ class: 'ai-says' },
+        span({ class: 'ai-says-who', title: AGENT.id }, img({ src: AGENT.avatar, alt: '', class: 'ai-says-avatar' }), internalOn ? a({ href: '/ai', class: 'ai-says-name' }, AGENT.name) : span({ class: 'ai-says-name' }, AGENT.name)),
+        span({ class: 'ai-says-text' }, ...inner(m.body))
+      ));
     } else if (m.type === 'quote') {
       result.push(span({ class: 'rt-quote' }, ...inner(m.body)));
     } else if (m.type === 'bullet') {
@@ -373,7 +397,9 @@ function renderStyledText(value, opts = {}) {
         ? mentionLink(m.feedId, m.name)
         : internalOn && m.shared
           ? a({ href: `/inhabitants?search=${encodeURIComponent(m.name)}`, class: 'user-link mention-link' }, '@' + m.name)
-          : '@' + m.name);
+          : internalOn && String(m.name).toLowerCase() === AGENT.name.toLowerCase()
+            ? a({ href: `/search?query=${encodeURIComponent('@' + AGENT.name)}`, class: 'user-link mention-link' }, '@' + AGENT.name)
+            : '@' + m.name);
     } else if (m.type === 'md-link') {
       const absolute = /^https?:\/\//.test(m.href);
       const local = absolute ? (SELF_HOST_RE.test(m.href) ? selfPath(m.href) : null) : m.href;
@@ -505,4 +531,4 @@ function richTextarea(attrs, ...children) {
   return [renderFormatBar(), textarea(attrs, ...children)];
 }
 
-module.exports = { resolveBareMention, maskMentions, excerptText, BARE_MENTION_RE, HASHTAG_RE, renderStyledText, renderStyledHtml, renderTextPreview, plainText, escapeHtml, safeExternalHref, renderFormatBar, richTextarea, setMentionResolver, internalPathOf, INTERNAL_PATHS, INTERNAL_PLACES, placeName, placeLink };
+module.exports = { agentSaid, resolveBareMention, maskMentions, excerptText, BARE_MENTION_RE, HASHTAG_RE, renderStyledText, renderStyledHtml, renderTextPreview, plainText, escapeHtml, safeExternalHref, renderFormatBar, richTextarea, setMentionResolver, internalPathOf, INTERNAL_PATHS, INTERNAL_PLACES, placeName, placeLink, withoutCode };

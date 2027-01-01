@@ -61,11 +61,15 @@ if (!fs.existsSync(configFilePath) && fs.existsSync(legacyConfigPath)) {
   try { writeConfigFile(fs.readFileSync(legacyConfigPath, 'utf8')); } catch (_) {}
 }
 
+const DEV_MIN_VERIFICATIONS = 5;
 const isMobileNode = (cfg) => process.env.OASIS_MOBILE === '1' || !!(cfg && cfg.themes && cfg.themes.current === 'OasisMobile');
 
 const defaultConfig = () => ({
   "themes": {
     "current": "Dark-SNH"
+  },
+  "dev": {
+    "minVerifications": DEV_MIN_VERIFICATIONS
   },
   "ux": {
     "current": "os"
@@ -169,6 +173,8 @@ const readConfig = () => {
   if (!['whole', 'mutuals', 'following'].includes(cfg.mentionsVisibility)) cfg.mentionsVisibility = 'whole';
   if (!cfg.phone || typeof cfg.phone !== 'object') cfg.phone = {};
   cfg.phone = { visibility: cfg.phone.visibility === 'whole' ? 'whole' : 'mutuals', dnd: cfg.phone.dnd === true, relay: cfg.phone.relay !== false, video: cfg.phone.video !== false, ...(typeof cfg.phone.videoDevice === 'string' && cfg.phone.videoDevice.trim() ? { videoDevice: cfg.phone.videoDevice.trim() } : {}) };
+  if (!cfg.dev || typeof cfg.dev !== 'object') cfg.dev = {};
+  if (!Number.isInteger(cfg.dev.minVerifications) || cfg.dev.minVerifications < 1) cfg.dev.minVerifications = DEV_MIN_VERIFICATIONS;
   if (typeof cfg.ux === 'string') cfg.ux = { current: cfg.ux };
   if (!cfg.ux || typeof cfg.ux !== 'object') cfg.ux = { current: 'blocks' };
   if (cfg.ux.current === 'menus') cfg.ux.current = 'blocks';

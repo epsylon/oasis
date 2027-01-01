@@ -33,6 +33,7 @@ GUI options (forwarded to the backend):
                            from people who haven't opted in to public hosting.
   --offline                Don't connect to Oasis peers or pubs.
   --no-open                Don't auto-open a browser tab on launch (useful on VPS).
+  --main                   Go back to the main code if a branch was applied.
   --debug                  Verbose logging.
 
 Examples:

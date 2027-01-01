@@ -6,7 +6,7 @@ const { renderPhotoGallery, renderGalleryFields, imagesOf, renderZoomableImage }
 const { renderTribeOriginChip, renderScopeChip } = require("./clearnet_view");
 const { config } = require("../server/SSB_server.js");
 const { renderStyledText } = require("../backend/renderStyledText");
-const { renderPatchesFor, renderPatchUploadButton } = require("./dev_view");
+const { renderPatchesFor, renderPatchUploadButton, renderEditForButton } = require("./dev_view");
 
 const renderTaskMediaBlob = (value, attrs = {}) => {
   if (!value) return null;
@@ -427,7 +427,7 @@ exports.singleTaskView = async (task, filter, comments = [], params = {}) => {
     assigneesListNode,
     sideActions.length ? div({ class: "tribe-side-actions" }, ...sideActions) : null,
     renderPatchesFor(params.patches),
-    renderDocumentActions('tasks', task.id, [renderPadCreateButton(task.title)].filter(Boolean), params.patches ? [renderPatchUploadButton('tasks', task.id)] : []),
+    renderDocumentActions('tasks', task.id, [renderPadCreateButton(task.title)].filter(Boolean), params.patches ? [renderPatchUploadButton('tasks', task.id), renderEditForButton('tasks', task.id)] : []),
     renderEngagement(task.id, opinionsBar, renderTaskCommentsSection(task.id, comments, currentFilter))
   );
 

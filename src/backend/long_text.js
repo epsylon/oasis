@@ -96,7 +96,8 @@ const chunkContent = async (content, field, { maxBytes = CONTENT_BYTES.plain, ex
 const chunkOf = (author, c) => {
   if (!c || typeof c !== 'object' || typeof c.text !== 'string') return null;
   if (c.type !== CHUNK_TYPE && c.k !== CHUNK_TYPE) return null;
-  return { author, text: c.text, index: Number(c.index) || 0, total: Number(c.total) || 0, group: String(c.group || '') };
+  const num = (v) => (typeof v === 'number' || typeof v === 'string' ? Number(v) || 0 : 0);
+  return { author, text: c.text, index: num(c.index), total: num(c.total), group: typeof c.group === 'string' ? c.group : '' };
 };
 
 const joinText = (head, keys, lookup, author) => {

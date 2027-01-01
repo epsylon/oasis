@@ -1,8 +1,9 @@
 "use strict";
 
+const AGENT = require('../AI/identity');
 const SAFE_SRC = /^\/(?:c\/)?(?:blob|image)\/[^\s"'<>]+$/i;
 const SAFE_HREF = /^(?:https?:\/\/|\/(?!\/)|#|mailto:)/i;
-const SAFE_CLASS = /^(?:rt-[a-z0-9-]+|styled-link|mention|mention-link|user-link|tag-link|tag-inline|zoom-link|pm-quote|wiki-link(?:-missing)?|internal-link(?:-id|-kind)?|lightbox(?:-[a-z]+)?|post-(?:audio|image|pdf|video)|pdf-(?:holder|frame|unmax))$/;
+const SAFE_CLASS = /^(?:rt-[a-z0-9-]+|styled-link|mention|mention-link|user-link|tag-link|tag-inline|zoom-link|pm-quote|wiki-link(?:-missing)?|internal-link(?:-id|-kind)?|lightbox(?:-[a-z]+)?|post-(?:audio|image|pdf|video)|pdf-(?:holder|frame|unmax)|ai-says(?:-who|-avatar|-name|-text)?)$/;
 const SAFE_ID = /^(?:pdf|rtzoom|linkbox)-[A-Za-z0-9-]+$/;
 const SAFE_OBJECT_DATA = /^\/pdf\/embed\?[^\s"'<>]*$/;
 const OBJECT_TYPE = 'text/html';
@@ -15,7 +16,7 @@ const getPurify = () => {
   purify.addHook('uponSanitizeAttribute', (node, data) => {
     const name = String(data.attrName || '').toLowerCase();
     const value = String(data.attrValue || '').trim();
-    if (name === 'src' && !SAFE_SRC.test(value)) data.keepAttr = false;
+    if (name === 'src' && !SAFE_SRC.test(value) && value !== AGENT.avatar) data.keepAttr = false;
     if (name === 'href' && !SAFE_HREF.test(value)) data.keepAttr = false;
     if (name === 'id' && !SAFE_ID.test(value)) data.keepAttr = false;
     if (name === 'data' && !(String(node.nodeName || '').toLowerCase() === 'object' && SAFE_OBJECT_DATA.test(value))) data.keepAttr = false;

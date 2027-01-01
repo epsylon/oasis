@@ -61,7 +61,7 @@ const insert = (entry, msgs) => {
   }
 };
 
-const UNCAPPED_TYPES = new Set(['tombstone']);
+const UNCAPPED_TYPES = new Set(['tombstone', 'devPatch', 'devVerify']);
 const SERVICE_TYPES = new Set(['pubAvailability', 'pubBalance', 'karmaScore', 'oasisVersion', 'ubiAllocation']);
 const isCapped = (type, limit, size) => !!(limit && size >= limit) && !SERVICE_TYPES.has(type);
 const syncType = async (ssb, cache, type, requestedLimit) => {

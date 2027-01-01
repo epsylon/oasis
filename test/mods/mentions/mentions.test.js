@@ -270,3 +270,122 @@ describe('mentions: by name, not only by id', (t) => {
     } finally { rst.setMentionResolver(null); }
   });
 });
+
+describe('mentions: when two inhabitants share a name', (t) => {
+  const nameCache = require('../../../src/backend/nameCache');
+  const freshName = () => `twin${Math.random().toString(36).slice(2, 10)}`;
+  const named = async (net, name) => {
+    const peer = makePeer(net);
+    peer.setActor();
+    await publishAs(peer, { type: 'about', about: peer.keypair.id, name });
+    nameCache.set(peer.keypair.id, name, Date.now());
+    return peer;
+  };
+  const twins = async () => {
+    const net = makeNetwork();
+    const name = freshName();
+    const first = await named(net, name);
+    const second = await named(net, name);
+    const writer = makePeer(net);
+    return { name, first, second, writer };
+  };
+  const reached = async (peer) => {
+    peer.setActor();
+    return (await peer.use('mentions').listMentions('ALL')).length;
+  };
+  const write = async (writer, text) => {
+    writer.setActor();
+    await publishAs(writer, { type: 'post', text });
+  };
+
+  t('each of them shows a different suffix, and a unique name shows none', async () => {
+    const { name, first, second } = await twins();
+    const one = nameCache.tagged(first.keypair.id, name);
+    const two = nameCache.tagged(second.keypair.id, name);
+    ok(one.startsWith(`${name}${nameCache.TAG_SEPARATOR}`) && two.startsWith(`${name}${nameCache.TAG_SEPARATOR}`), 'both carry a suffix');
+    notOk(one === two, 'the suffixes differ');
+    const alone = freshName();
+    const only = await named(makeNetwork(), alone);
+    eq(nameCache.tagged(only.keypair.id, alone), alone, 'a unique name stays as it is');
+  });
+
+  t('a bare name reaches neither of them', async () => {
+    const { name, first, second, writer } = await twins();
+    await write(writer, `hello @${name}, are you there?`);
+    eq(await reached(first), 0, 'not the first');
+    eq(await reached(second), 0, 'not the second');
+  });
+
+  t('a name with its suffix reaches only that inhabitant', async () => {
+    const { name, first, second, writer } = await twins();
+    await write(writer, `hello @${nameCache.tagged(first.keypair.id, name)}, are you there?`);
+    eq(await reached(first), 1, 'the one named by the suffix');
+    eq(await reached(second), 0, 'not the other one');
+  });
+
+  t('a linked mention reaches only its target', async () => {
+    const { name, first, second, writer } = await twins();
+    await write(writer, `hello [@${name}](${second.keypair.id}), are you there?`);
+    eq(await reached(first), 0, 'not the one who was not linked');
+    eq(await reached(second), 1, 'the linked one');
+  });
+
+  t('a suffix that belongs to nobody mentions nobody, even when the name is unique', async () => {
+    const { name, first, second, writer } = await twins();
+    await write(writer, `listen @${name}${nameCache.TAG_SEPARATOR}zzzz there`);
+    eq(await reached(first), 0, 'not the first');
+    eq(await reached(second), 0, 'not the second');
+    const net = makeNetwork();
+    const alone = freshName();
+    const only = await named(net, alone);
+    await write(makePeer(net), `listen @${alone}${nameCache.TAG_SEPARATOR}zzzz there`);
+    eq(await reached(only), 0, 'the suffix excludes the only one with that name');
+  });
+
+  t('somebody whose name already ends in a suffix does not look like the other one', async () => {
+    const net = makeNetwork();
+    const name = freshName();
+    const real = await named(net, name);
+    const other = await named(net, freshName());
+    const shown = nameCache.tagged(real.keypair.id, name);
+    eq(shown, name, 'alone, the real one shows no suffix');
+    const copied = `${name}${nameCache.TAG_SEPARATOR}${nameCache.tagOf(real.keypair.id).slice(0, nameCache.TAG_MIN)}`;
+    nameCache.set(other.keypair.id, copied, Date.now() + 1);
+    notOk(nameCache.tagged(other.keypair.id, copied) === nameCache.tagged(real.keypair.id, name), 'their labels differ');
+    ok(nameCache.sameName(copied, name), 'and they count as the same name');
+  });
+
+  t('a fediverse handle or a name inside code is not a mention of anybody', async () => {
+    const rst = require('../../../src/backend/renderStyledText');
+    const { name } = await twins();
+    const found = [...rst.withoutCode(`toot @${name}@example.social and \`@${name}\``).matchAll(rst.BARE_MENTION_RE)];
+    eq(found.length, 0, 'neither of them is read as a mention');
+  });
+
+  t('an e-mail address or a longer name is not a mention', async () => {
+    const { name, first, second, writer } = await twins();
+    await write(writer, `write to ${name}@example.org or ask @${name}extra`);
+    eq(await reached(first), 0, 'not the first');
+    eq(await reached(second), 0, 'not the second');
+  });
+
+  t('names that only differ in case, spaces or hidden characters count as the same name', async () => {
+    const net = makeNetwork();
+    const name = freshName();
+    const plain = await named(net, name);
+    const spaced = await named(net, ` ${name.toUpperCase()} `);
+    const hidden = await named(net, `${name.slice(0, 2)}​${name.slice(2)}`);
+    eq(nameCache.named(name).length, 3, 'the three are found under one name');
+    notOk(nameCache.tagged(plain.keypair.id, name) === name, 'so each of them carries a suffix');
+    eq(new Set([plain, spaced, hidden].map(peer => nameCache.tagged(peer.keypair.id, name))).size, 3, 'and the suffix tells the three apart');
+  });
+
+  t('a bare name still reaches an inhabitant whose name is unique', async () => {
+    const net = makeNetwork();
+    const name = freshName();
+    const only = await named(net, name);
+    const writer = makePeer(net);
+    await write(writer, `hello @${name}, are you there?`);
+    eq(await reached(only), 1, 'the only one with that name');
+  });
+});

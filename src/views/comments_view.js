@@ -12,7 +12,7 @@ const setCommentsOpen = (value) => { commentsOpenByDefault = !!value; };
 
 const visibleComments = (comments) => (Array.isArray(comments) ? comments : []).filter(c => {
   const t = c && c.value && c.value.content && c.value.content.text;
-  return t && String(t).trim();
+  return typeof t === 'string' && t.trim();
 });
 
 const renderCommentCard = (c, extra = null, returnTo = null) => {
@@ -22,7 +22,7 @@ const renderCommentCard = (c, extra = null, returnTo = null) => {
   const relDate = ts ? moment(ts).fromNow() : "";
   const content = (c && c.value && c.value.content) || {};
   const rootId = content.fork || content.root || null;
-  const text = content.text || "";
+  const text = typeof content.text === "string" ? content.text : "";
   const own = !!author && !!(config && config.keys) && author === config.keys.id;
 
   return div({ class: own ? "votations-comment-card own-comment" : "votations-comment-card", id: c && c.key ? c.key : undefined },

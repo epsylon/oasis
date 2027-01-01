@@ -7,7 +7,7 @@ const moment = require("../server/node_modules/moment");
 const { renderPublishAtField, template, i18n, userLink, renderSpreadButton, renderLifespanChip, renderContentActions, renderCardTop, renderCardByline, renderDetailShare, renderEngagement, renderInviteQrCard, renderStateChip, renderSubscriptionBox, renderModuleStats, moduleIsEmpty, paged, forumReplyAnchor, hasRelation, hereAt, renderCountChip, asChip, renderLayoutSwitch, renderLayoutItems, layoutExcerpt, renderSearchButton, renderListTitle, listItemClass, renderJoinQr, herePath, userLinkLabel } = require('./main_views');
 const { renderEncryptedChip: renderForumEncryptedChip, renderTribeOriginChip, renderScopeChip } = require('./clearnet_view');
 const { config } = require('../server/SSB_server.js');
-const { renderStyledText, renderStyledHtml, renderTextPreview, internalPathOf, placeName } = require('../backend/renderStyledText');
+const { renderStyledText, renderStyledHtml, renderTextPreview, internalPathOf, placeName, agentSaid } = require('../backend/renderStyledText');
 const { titleOf } = require('../models/typed_log');
 const { sanitizeHtml } = require('../backend/sanitizeHtml');
 const { TEXT_CAP } = require('../backend/long_text');
@@ -187,6 +187,14 @@ const renderReplyVotes = (m, forumId) => {
   );
 };
 
+const replyParts = (text) => {
+  const whole = String(text || '');
+  const at = agentSaid(whole);
+  const own = (at < 0 ? whole : whole.slice(0, at)).split('\n').map(l => l.trim()).filter(l => l);
+  return at < 0 ? own : [...own, whole.slice(at)];
+};
+exports.replyParts = replyParts;
+
 const renderForumMessage = (m, forumId, replyTo = null) =>
   div({ class: m.key === bestKey ? 'forum-comment highlighted-reply' : 'forum-comment', id: forumReplyAnchor(m.key) },
     div({ class: 'forum-reply-head' },
@@ -196,9 +204,7 @@ const renderForumMessage = (m, forumId, replyTo = null) =>
     ),
     renderReplyTo(replyTo),
     div({ class: 'forum-reply-text' },
-      ...(m.text || '').split('\n')
-        .map(l => l.trim())
-        .filter(l => l)
+      ...replyParts(m.text)
         .map(l => p(...renderStyledText(l, { zoomImages: true, mentionScope: threadPeople })))
     ),
     details({ class: 'new-reply forum-inline-reply', ...(draftFor(m.key) ? { open: true } : {}) },

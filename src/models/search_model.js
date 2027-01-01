@@ -357,6 +357,8 @@ module.exports = ({ cooler, padsModel, cryptoModel, tribesModel }) => {
     const ssbClient = await openSsb();
     const viewerId = ssbClient.id;
     const queryLower = String(query || '').toLowerCase();
+    const agentMention = `@${require('../AI/identity').name}`.toLowerCase();
+    const { agentSaid } = require('../backend/renderStyledText');
 
     const messages = await readTyped(ssbClient, CONTENT_TYPES, { limit: logLimit, withWindow: true });
 
@@ -442,6 +444,7 @@ module.exports = ({ cooler, padsModel, cryptoModel, tribesModel }) => {
         if (c.stock === 0 && c.status !== 'SOLD') return false;
       }
       if (!queryLower) return true;
+      if (queryLower === agentMention) return getRelevantFields(t, c).filter(Boolean).map(String).some(field => agentSaid(field) >= 0);
       if (queryLower.startsWith('@') && queryLower.length > 1) return (t === 'about' && c?.about === query);
       const fields = getRelevantFields(t, c);
       if (queryLower.startsWith('#') && queryLower.length > 1) {

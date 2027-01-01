@@ -6,7 +6,7 @@ const MSG_ID_RE = /^%[A-Za-z0-9+/]{43}=?\.sha256$/;
 const ROOT_CACHE_MAX = 2000;
 
 const isMsgId = (v) => typeof v === 'string' && MSG_ID_RE.test(v);
-const isComment = (c) => !!c && typeof c === 'object' && c.type === 'post' && isMsgId(c.root) && !c.fork;
+const isComment = (c) => !!c && typeof c === 'object' && c.type === 'post' && typeof c.text === 'string' && isMsgId(c.root) && !c.fork;
 const isBlogPost = (c) => !!c && typeof c === 'object' && c.type === 'post' && typeof c.text === 'string' && !c.root && !c.fork && !c.branch && !c.about && !c.target;
 const contentOf = (m) => (m && m.value && m.value.content) || (m && m.content) || null;
 

@@ -958,8 +958,9 @@ const LeadersList = (leaders, metas = {}, candidatures = []) => {
   );
 };
 
-const RulesContent = () => {
-  const points = [
+const parliamentRules = () => ({
+  href: '/parliament?filter=rules',
+  sections: [{ title: i18n.parliamentRulesTitle, texts: [
     i18n.parliamentRulesIntro,
     i18n.parliamentRulesTerm,
     i18n.parliamentRulesHemicycle,
@@ -974,12 +975,16 @@ const RulesContent = () => {
     i18n.parliamentRulesRevocations,
     i18n.parliamentRulesHistorical,
     i18n.parliamentRulesLeaders
-  ];
+  ].filter(Boolean) }]
+});
+
+const RulesContent = () => {
+  const [rules] = parliamentRules().sections;
   return div(
     { class: 'card' },
-    h2(i18n.parliamentRulesTitle),
+    h2(rules.title),
     div({ class: 'rules-points' },
-      points.filter(Boolean).map((t, i) =>
+      rules.texts.map((t, i) =>
         div({ class: 'rules-point' },
           span({ class: 'rules-point-num' }, String(i + 1)),
           span({ class: 'rules-point-text' }, t)
@@ -1101,4 +1106,4 @@ const parliamentView = async (state) => {
   );
 };
 
-module.exports = { parliamentView, pickLeader, renderHemicycle };
+module.exports = { parliamentView, pickLeader, renderHemicycle, parliamentRules };

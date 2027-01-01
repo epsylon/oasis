@@ -5,7 +5,7 @@ const { renderPhotoGallery, renderGalleryFields, renderZoomableImage } = require
 const { renderTribeOriginChip, renderScopeChip } = require("./clearnet_view");
 const { config } = require("../server/SSB_server.js");
 const { renderStyledText } = require("../backend/renderStyledText");
-const { renderPatchesFor, renderPatchUploadButton } = require("./dev_view");
+const { renderPatchesFor, renderPatchUploadButton, renderEditForButton } = require("./dev_view");
 
 const renderMediaBlob = (value, attrs = {}) => {
   if (!value) return null;
@@ -450,7 +450,7 @@ exports.singleReportView = async (report, filter, comments = [], params = {}) =>
         button({ type: "submit", class: "filter-btn" }, i18n.reportsCreateTaskButton)
       ),
       renderPadCreateButton(report.title)
-    ].filter(Boolean), params.patches ? [renderPatchUploadButton('reports', report.id)] : []),
+    ].filter(Boolean), params.patches ? [renderPatchUploadButton('reports', report.id), renderEditForButton('reports', report.id)] : []),
     renderEngagement(report.id, opinionsBar, renderReportCommentsSection(report.id, comments))
   );
 

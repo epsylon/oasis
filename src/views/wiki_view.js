@@ -1,7 +1,7 @@
 const { div, h2, h3, p, section, button, form, a, span, br, input, label, select, option, ul, li, img } = require("../server/node_modules/hyperaxe");
 const { renderPublishAtField, clearnetItemHref, template, i18n, userLink, renderStateChip, renderCardTop, renderSubscriptionBox, renderModuleStats, renderOpinionsVoting, paged, renderEngagement, renderDetailShare, hasRelation, RELATION_FILTERS, relationFilterLabel, renderCountChip, renderLayoutSwitch, renderLayoutItems, layoutExcerpt, renderSearchButton , renderTribeBackRow, renderJoinQr } = require("./main_views");
 const { renderEncryptedChip, renderClearnetSelector, renderClearnetSwitch, renderLicenseChip, renderLicenseSelect, renderTribeOriginChip, renderScopeChip } = require("./clearnet_view");
-const { renderStyledText, richTextarea } = require("../backend/renderStyledText");
+const { renderStyledText, richTextarea, agentSaid } = require("../backend/renderStyledText");
 const { renderCommentsSection } = require("./comments_view");
 const moment = require("../server/node_modules/moment");
 const { config } = require("../server/SSB_server.js");
@@ -30,7 +30,9 @@ const renderWikiBody = (body, opts = {}) => {
       title: isMissing ? (i18n.wikiMissingLink || "Page does not exist yet") : label
     }, label);
   };
-  const paragraphs = String(body || "").replace(/\r\n/g, "\n").split(/\n{2,}/);
+  const whole = String(body || "").replace(/\r\n/g, "\n");
+  const said = agentSaid(whole);
+  const paragraphs = said < 0 ? whole.split(/\n{2,}/) : [...whole.slice(0, said).split(/\n{2,}/), whole.slice(said)];
   return div({ class: "wiki-body" },
     ...paragraphs.filter(par => par.trim()).map(par =>
       p({ class: "wiki-paragraph" }, ...renderStyledText(par, { wikiLink, zoomImages: true }))
